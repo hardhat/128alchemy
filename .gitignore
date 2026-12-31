@@ -11,3 +11,5 @@ src/level1.h
 .vscode/
 /*.txt
 /incoming/
+/src/prototype
+img/gfx_a*
