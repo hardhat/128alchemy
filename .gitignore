@@ -13,3 +13,4 @@ src/level1.h
 /incoming/
 /src/prototype
 img/gfx_a*
+*.exe
