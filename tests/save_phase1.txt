@@ -1,0 +1,40 @@
+# Phase 1: fresh boot -> discover pressure (air+air) -> autosave.
+#
+# Driven by tools/run_save_test.py, which mounts a fresh host dir as H: and
+# uses a HostFS-capable ROM (default.img).  The single-run tests/ runner
+# (run_headless.py) cannot express the host-side save-file checks, so this
+# scenario lives in its own driver.
+#
+# The cwd in headless is A: (the read-only romdisk), so the game's save_init
+# probes cwd -> fails, then H:/ -> wins.  The save file therefore lands in
+# the host dir as 128alch.sav.
+#
+# Keypress lessons inherited from tests/combine_headless.txt: `run 8000000`
+# burns the graphics-init T-states first; the three combine presses absorb
+# keyboard-ISR scancode drops (combine is idempotent, so duplicates cannot
+# corrupt the verified state).
+
+run 8000000
+
+# Fresh boot: no save on H: yet, so the game starts from its seed
+# (air=0x00 water=0x62 earth=0x17 fire=0x1d), count=4, NO_ELEMENT sentinels.
+expect mem @game 0x00 0x62 0x17 0x1d
+expect mem @game.count 0x04 0x00 0x00 0x00 0xff 0xff 0xff 0x00
+
+# Discover pressure (air + air, both inventory slot 0): the autosave hook in
+# combine_ingredients() fires right after game.count++.
+wb @game.ingredient_a 0x00
+wb @game.ingredient_b 0x00
+press APOSTROPHE
+run 2000000
+press APOSTROPHE
+run 2000000
+press APOSTROPHE
+run 2000000
+release APOSTROPHE
+run 2000000
+
+# count grew to 5; inventory[4] = pressure (element 0x42).
+expect mem @game.count 0x05
+expect mem @game+4 0x42
+quit

@@ -1,7 +1,7 @@
 ZOS_PATH ?= ../Zeal-8-bit-OS
 ZVB_SDK_PATH ?= ../Zeal-VideoBoard-SDK
 BIN=bin/128alch.bin
-OBJ=obj/main.rel obj/game.rel obj/img.rel obj/dzx0_standard.rel obj/pad.rel
+OBJ=obj/main.rel obj/game.rel obj/save.rel obj/img.rel obj/dzx0_standard.rel obj/pad.rel
 IMG=img/gfx_aa.zx0 img/gfx_ab.zx0 img/gfx_ac.zx0 img/gfx_ad.zx0
 CC=sdcc
 CFLAGS=-mz80 --std-c2x -c -I $(ZOS_PATH)/sdk/sdcc/include/ -I $(ZVB_SDK_PATH)/include --codeseg TEXT --debug
@@ -13,10 +13,14 @@ ZOS_LIBS=-k $(ZVB_SDK_PATH)/lib -l zvb_sound -l zvb_gfx
 PYTHON ?= python
 EMULATOR ?= ../Zeal-NativeEmulator/build-win64/zeal-headless.exe
 ROM = $(ZOS_PATH)/build/os_with_romdisk.img
+# HostFS-capable ROM for the save-feature tests (make test-save): the
+# default ROM installed by the Zeal tooling mounts the host dir passed
+# with --hostfs as H:, which the game falls back to for its save file.
+HOSTFS_ROM ?= $(APPDATA)/.zeal8bit/roms/default.img
 TESTS ?=
 all: init $(BIN)
 
-PHONY: init clean reallyclean test
+PHONY: init clean reallyclean test test-save
 
 init:
 	@mkdir -p obj
@@ -31,6 +35,12 @@ $(BIN): $(OBJ)
 test: init $(BIN)
 	$(PYTHON) tools/run_headless.py $(TESTS) --emu $(EMULATOR) --rom $(ROM) --bin $(BIN) --map $(BIN:.bin=.map)
 
+# Save-feature scenario: three emulator runs against one host dir mounted
+# as H: (fresh save -> reload -> corrupt-primary .bak fallback), with
+# host-side verification of the save file bytes.  Needs the HostFS ROM.
+test-save: init $(BIN)
+	$(PYTHON) tools/run_save_test.py --emu $(EMULATOR) --rom $(HOSTFS_ROM) --bin $(BIN) --map $(BIN:.bin=.map)
+
 obj/%.rel: src/%.c
 	$(CC) $(CFLAGS) -o $@ $<
 
@@ -40,8 +50,9 @@ obj/%.rel: src/%.asm
 img/%.zts: img/%.gif
 	$(ZVB_SDK_PATH)/tools/zeal2gif/gif2zeal.py -i $<
 
-obj/game.rel: src/game.c src/game.h src/main.h
-obj/main.rel: src/main.c src/game.h src/img.h src/pad.h
+obj/game.rel: src/game.c src/game.h src/main.h src/save.h
+obj/main.rel: src/main.c src/game.h src/img.h src/save.h src/pad.h
+obj/save.rel: src/save.c src/save.h
 obj/pad.rel: src/pad.asm
 obj/img.rel: src/img.asm $(IMG)
 

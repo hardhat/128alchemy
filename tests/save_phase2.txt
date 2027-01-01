@@ -1,0 +1,29 @@
+# Phase 2: boot again against the same H: dir -> the primary save written by
+# phase 1 loads (5 elements).  Discover steam (water+fire) -> the re-save
+# rotates the old save into 128alch.sav.bak (read-old -> write-bak ->
+# write-new) and writes the 6-element save to the primary.
+#
+# Driven by tools/run_save_test.py; verifies both host-side files afterwards.
+
+run 8000000
+
+# Save loaded from phase 1: air/water/earth/fire/pressure, count=5.
+expect mem @game 0x00 0x62 0x17 0x1d 0x42
+expect mem @game.count 0x05
+
+# Discover steam (water slot 1 + fire slot 3): re-save + .bak rotation.
+wb @game.ingredient_a 0x01
+wb @game.ingredient_b 0x03
+press APOSTROPHE
+run 2000000
+press APOSTROPHE
+run 2000000
+press APOSTROPHE
+run 2000000
+release APOSTROPHE
+run 2000000
+
+# count grew to 6; inventory[5] = steam (element 0x53).
+expect mem @game.count 0x06
+expect mem @game+5 0x53
+quit

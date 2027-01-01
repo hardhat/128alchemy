@@ -29,6 +29,7 @@
 #include "img.h"
 #include "main.h"
 #include "game.h"
+#include "save.h"
 #include "pad.h"
 
 gfx_context ctx;
@@ -280,12 +281,16 @@ void process_input(void)
 }
 
 
-int main() {
+int main(int argc, char* argv[]) {
     initialize_graphics();
     /* Initialize the keyboard by setting it to raw and non-blocking */
     void* arg = (void*) (KB_READ_NON_BLOCK | KB_MODE_RAW);
     ioctl(DEV_STDIN, KB_CMD_SET_MODE, arg);
     pad_init();   // user-port PIO for polled SNES-style pads (pad.asm)
+    // Save filename: the guest-shell launch parameter (argv[0], e.g.
+    // "128alch winsave" -> "winsave") when present, else the default
+    // "128alch.sav".  Resolved once here, before game_init() loads.
+    save_init(argc > 0 ? argv[0] : NULL);
     game_init();
 
     done=false;
@@ -305,6 +310,9 @@ int main() {
     }
 
     debug_log("Quitting.");
+    // Final save of this session (discovery saves already covered every
+    // change; this rotates the previous save into .bak one last time).
+    game_save();
 
     // Clear out sprites
     memset(sprites, 0, sizeof(sprites));

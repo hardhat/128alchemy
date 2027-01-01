@@ -4,6 +4,7 @@
 
 #include "main.h"
 #include "game.h"
+#include "save.h"
 
 // Sentinel value meaning "no element" (no ingredient selected, no result).
 #define NO_ELEMENT 0xFF
@@ -105,6 +106,9 @@ void game_init(void)
     game.inventory[2]=23;   // earth=23
     game.inventory[3]=29;   // fire=29
     game.count=4;  // How many elements we've found in the inventory.
+    // A valid save from a previous session replaces the fresh seed; on any
+    // problem (no save location, no/corrupt save file) the seed stands.
+    save_load(game.inventory, &game.count);
     game.old_active=0; // What was active last time
     game.active=0;  // Active inventory item
     game.top=0;    // Inventory item at the top
@@ -112,6 +116,14 @@ void game_init(void)
     game.ingredient_b=NO_ELEMENT;   // No ingredient selected yet.
     game.last_result=NO_ELEMENT;    // No combine result yet.
     game.combine_failed=false;      // No failed combine yet.
+}
+
+// Final persist of this session (called from main's exit path).  Discovery
+// saves already covered every change; this also rotates the previous save
+// into .bak one last time.
+void game_save(void)
+{
+    save_save(game.inventory, game.count);
 }
 
 void game_update(void)
@@ -228,6 +240,17 @@ void game_render(void)
         draw_help_line("Keys: arrows, V/B pick, ' combine",29);
         draw_help_line("ESC or Select quits",30);
     }
+    // Save-unavailable warning.  Not row 31: the tilemap is 80x40 tiles
+    // but the 480px display only fits 30 rows of 16px, so rows 30+ are
+    // off-screen.  Every visible row is taken (header 0-3, inventory
+    // 4-26, separator 27, help 28-29), so the warning reuses the row 27
+    // separator dashes - drawn above, overwritten here when saving is
+    // impossible.  With a writable location the dashes stand, pixel-
+    // identical to before the feature.  save_ready is set once at boot
+    // and never changes, so there is nothing to erase.
+    if(!save_possible()) {
+        draw_help_line("Save unavailable - no writable drive",27);
+    }
 }
 
 void combine_ingredients()
@@ -265,6 +288,10 @@ void combine_ingredients()
             if(result!=NO_ELEMENT && !owned) {
                 game.inventory[game.count]=result;
                 game.count++;
+                // Autosave on every discovery: a crash loses at most this
+                // one combine.  No-op (and unlogged) when no save location
+                // was resolved at boot - the on-screen warning covers that.
+                save_save(game.inventory, game.count);
             }
             game.last_result=result;
             game.combine_failed=false;

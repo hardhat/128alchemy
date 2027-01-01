@@ -1,0 +1,13 @@
+# Phase 3: the driver corrupts 128alch.sav on the host before this run.  At
+# boot the corrupt primary fails validation (bad magic/checksum), so the game
+# falls back to the .bak copy - the 5-element save rotated in by phase 2.
+#
+# Driven by tools/run_save_test.py.  The in-guest count check below is the
+# proof: 5 means the .bak loaded, 4 would mean a fresh start (no usable save).
+
+run 8000000
+
+# Primary rejected, .bak (air/water/earth/fire/pressure) loads instead.
+expect mem @game.count 0x05
+expect mem @game 0x00 0x62 0x17 0x1d 0x42
+quit

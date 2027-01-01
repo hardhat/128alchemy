@@ -67,6 +67,67 @@ hardware — the headless frontend detaches port 1 and has no pad injection.
   path (20-press storm), count 101->102, wire lands in inventory[101],
   last_result=wire, and the pre/post frame CRCs differ. 5/5 green.
 
+## Save feature — DONE 2027-01-01
+
+- [x] Single-slot autosave with corruption fallback (src/save.c / save.h):
+  - File format v1: magic `"128A"` (4B) + version byte + count byte +
+    element ids + 16-bit little-endian checksum over all preceding bytes
+    (max 110 bytes).  Version byte matters because element ids are
+    positional — a version mismatch means the inventory can't be
+    interpreted, so it's rejected instead of loaded.
+  - Location chain resolved once at boot: current directory -> `H:/` ->
+    `B:/` — first candidate that opens for writing wins (no drive-
+    enumeration API, so probe by `open(O_WRONLY|O_CREAT)`; an empty
+    probe file loads as "no save", harmless).  Nothing writable ->
+    `save_possible()` false, saving disabled, on-screen warning shown.
+  - Filename: launch parameter (guest shell `128alch winsave` ->
+    `winsave`) when 1..11 chars, else default `128alch.sav`.  11 chars
+    because ZealFS caps names at 15 usable chars and the `.bak` suffix
+    (4 incl. dot) must fit — the default is exactly 11.  Rejected
+    params: UART log + default (raw param not echoed: unbounded command
+    line vs debug_logf's 256-byte vsprintf buffer).
+  - Hooks: `save_load` in `game_init()` after the seed (valid save
+    replaces it, any problem keeps the seed); `save_save` right after
+    `game.count++` in `combine_ingredients()` (crash loses at most the
+    one discovery in progress); `game_save()` on main's exit path.
+  - `.bak` rotation: read-old -> write-bak -> write-new (the VFS has
+    no rename); the primary is only truncated after the backup is
+    safely written.  Load validates fully (magic, version, count<=102,
+    every id <102, checksum) into a staging buffer before committing:
+    corrupt/wrong-version primary -> `.bak` -> fresh start.  A failed
+    load never rewrites or destroys either file.
+  - Page rule: the kernel rejects VFS buffers crossing a 16KB virtual
+    page boundary, so all transfers go through safe_read/safe_write,
+    which split at boundaries.  Verified in the link map after every
+    rebuild: staging/save_name/save_path/probe_path all sit in page 2
+    (0xB0xx), inside `_DATA`.
+- [x] On-screen warning when saving is impossible:
+  "Save unavailable - no writable drive" (36 chars).  **Row 27**, not
+  row 31: the tilemap is 80x40 tiles but the 480px display only fits
+  30 rows of 16px, so rows 30+ are off-screen — verified by pixel-
+  profiling screenshots.  Every visible row is taken (header 0-3,
+  inventory 4-26, separator 27, help 28-29), so the warning reuses
+  the row-27 separator dashes (drawn first, overwritten when saving
+  is impossible).  With a writable location the dashes stand,
+  pixel-identical to before the feature — verified by comparing the
+  row-27 band of a no-drive frame (black text, 303 dark px) against
+  an H:-mounted frame (amber dashes, same as rows 1/3).
+- Verified headless: `make test` 6/6 (the battery ROM has no guest
+  HostFS, so every test runs the warning path) and `make test-save`
+  3/3 (new driver tools/run_save_test.py + tests/save_phase{1,2,3}.txt,
+  HostFS ROM default.img, one H: tree shared by three emulator runs):
+  fresh boot -> discover pressure -> 5-element save + no .bak; reload
+  -> discover steam -> 6-element primary + 5-element .bak; corrupt the
+  primary on the host -> guest loads the .bak (count=5 in-game proof)
+  and neither file is rewritten.  Host-side checks validate magic,
+  version, size, ids and checksum of both files.
+- Limitations (by design, covered by tests/manual_save_tests.md):
+  - headless `--uprog` boots argc=0, so the CLI filename override is
+    only reachable via the guest shell (`128alch winsave`) — manual.
+  - the console `quit` command exits the emulator without running the
+    guest exit path, so the exit-path `game_save()` needs a natural
+    ESC exit (or manual play) to observe.
+
 ## UI
 
 - [x] Inventory scrolling — DONE 2026-12-31: `INVENTORY_WINDOW` (23 rows,
@@ -150,6 +211,15 @@ hardware — the headless frontend detaches port 1 and has no pad injection.
       count=102, inventory[101]=wire, last_result=wire, plus pre/post frame
       CRCs (banner + count line).  v1 wrote every chunk at @game+0 - the
       storm combined wind+air - and the chunk-boundary spot checks caught it.
+- [x] Save-feature scenario: `make test-save` (2027-01-01) — three
+      emulator runs (tests/save_phase1.txt, save_phase2.txt,
+      save_phase3.txt) against one host dir mounted as H: via the
+      HostFS ROM (%APPDATA%/.zeal8bit/roms/default.img), driven by
+      tools/run_save_test.py: fresh save -> reload + .bak rotation ->
+      corrupt-primary .bak fallback, with host-side byte verification
+      of both save files and log assertions on the Save: messages.
+      The plain `make test` battery (os_with_romdisk.img, no guest
+      HostFS) covers the no-writable-drive warning path instead.
 - [x] Fix the scroll render bug + add `tests/scrollfix_headless.txt`
       (2026-12-31): inventory names were drawn with draw_message_xy (no
       padding), so after a scroll excursion a short name landing on a row
@@ -219,3 +289,16 @@ hardware — the headless frontend detaches port 1 and has no pad injection.
 - Run `zeal-headless` from a scratch directory with absolute paths; redirect
   output to a file (piping through PowerShell truncates and can report a
   bogus exit code)
+- Tilemap visibility (2027-01-01, pixel-profiled screenshots): the tilemap
+  is 80x40 tiles but rows are 16px tall, so a 480px display shows only
+  rows 0-29 — rows 30+ are off-screen unless scrolled.  The game layout
+  uses all 30 visible rows exactly (title/separator/count/separator 0-3,
+  inventory 4-26, separator 27, help 28-29); there is no free visible row.
+  Put anything new in rows 0-29 or reclaim a row (the save warning reuses
+  row 27's separator dashes).  Dash glyphs render amber (189,134,16),
+  text renders black (0,0,0) on a white background — pixel checks must
+  use the right luminance threshold.
+- `screenshot` right after `run 8000000` catches a mid-render partial
+  frame (graphics init burns ~6.5M T-states, leaving ~1.5M for the game
+  loop — often less than one frame).  Burn ~16M T-states total (the
+  battery's 8M + 4x2M pattern) before screenshotting for pixel analysis.
