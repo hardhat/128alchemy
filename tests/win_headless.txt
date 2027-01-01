@@ -1,0 +1,149 @@
+# Headless win-state test for 128 Alchemy (zeal-headless --console).
+#
+# Usage (recommended):
+#   make test TESTS=win            (or: python tools/run_headless.py win)
+# Manual (resolve first - this script uses named address tokens, not raw addresses):
+#   python tools/resolve_tests.py            # writes build/tests/win_headless.txt
+#   $emu = ..\Zeal-NativeEmulator\build-win64\zeal-headless.exe
+#   $rom = ..\Zeal-8-bit-OS\build\os_with_romdisk.img
+#   Get-Content build\tests\win_headless.txt | & $emu --console --rom $rom --uprog bin\128alch.bin > win.log
+#   # pass = no "Memory" mismatch lines, no "Invalid byte", "[CONSOLE] Quit" present.
+#
+# What this proves:
+# - The final combine is real, not seeded: inventory holds all 101 elements
+#   except wire(101); electricity(25) + metal(52) -> wire lands in
+#   inventory[101], count goes 101 -> 102, last_result=wire(0x65),
+#   combine_failed=0.  Spot checks hit every seed chunk boundary.
+# - Idempotency under the storm: the surplus presses re-combine the now
+#   owned pair and change nothing - the count check runs after ALL presses
+#   have landed and drain, so count must be exactly 102.
+# - The win banner renders: game_render() branches on count>=102 (derived,
+#   not a flag - the owned-check guarantees no duplicates).  The two frame
+#   CRC32 lines bracket the transition; the delta covers BOTH the banner
+#   (rows 28-30) and the "Inventory 101 -> 102" line (row 2), so the CRC
+#   proves the frame reacted, while the rb/expect checks above are the
+#   load-bearing proof.  win.ppm is for eyeballing the banner.
+#
+# The press before the pre-frame is harmless (no ingredients selected yet,
+# so combine_ingredients() returns early) and only tags input_device =
+# DEVICE_KEYBOARD, so both frames show keyboard-state help and the CRC
+# delta is not polluted by the boot->keys help switch.  If that press
+# drops (scancode delivery is ~70%), the pre-frame shows boot help instead
+# - the state checks are unaffected either way.
+#
+# Storm design (same trick as the recipes test): scancode delivery through
+# the OS keyboard path is lossy AND phase-correlated, so the combine fires
+# 20 APOSTROPHE presses with 500000 T-states between them plus a drain
+# run; only the end state is checked.  Ingredients are seeded with wb
+# directly (combine_ingredients() reads elements[inventory[ingredient_a/b]];
+# inventory[i]=i for the seeded range, so electricity=slot 25, metal=slot 52).
+#
+# Lessons applied: run 8000000 first; comments on their own lines only;
+# 0x-prefixed hex bytes; rb dumps precede each expect mem; addresses are
+# named tokens resolved from bin/128alch.map by tools/resolve_tests.py.
+
+run 8000000
+
+# Seed inventory: every element except wire(101) - slot i holds
+# element id i (elements[] is ordered by name; id = slot here).
+# Each chunk writes at its own offset (+0/+25/+50/+75).
+# count=101, and game_init's old_active/active/top=0 stay valid.
+# ids 0-24: air .. earthquake
+wb @game 0x00 0x01 0x02 0x03 0x04 0x05 0x06 0x07 0x08 0x09 0x0a 0x0b 0x0c 0x0d 0x0e 0x0f 0x10 0x11 0x12 0x13 0x14 0x15 0x16 0x17 0x18
+# ids 25-49: electricity .. lava
+wb @game+25 0x19 0x1a 0x1b 0x1c 0x1d 0x1e 0x1f 0x20 0x21 0x22 0x23 0x24 0x25 0x26 0x27 0x28 0x29 0x2a 0x2b 0x2c 0x2d 0x2e 0x2f 0x30 0x31
+# ids 50-74: life .. sand
+wb @game+50 0x32 0x33 0x34 0x35 0x36 0x37 0x38 0x39 0x3a 0x3b 0x3c 0x3d 0x3e 0x3f 0x40 0x41 0x42 0x43 0x44 0x45 0x46 0x47 0x48 0x49 0x4a
+# ids 75-100: sandstone .. wind
+wb @game+75 0x4b 0x4c 0x4d 0x4e 0x4f 0x50 0x51 0x52 0x53 0x54 0x55 0x56 0x57 0x58 0x59 0x5a 0x5b 0x5c 0x5d 0x5e 0x5f 0x60 0x61 0x62 0x63 0x64
+wb @game.count 0x65
+
+# Spot-check every seed chunk: heads and the final tail.
+# (v1 of this test missed the +25/+50/+75 offsets - these
+# checks are what caught it.)
+rb @game 0x04
+expect mem @game 0x00 0x01 0x02 0x03
+rb @game+25 0x02
+expect mem @game+25 0x19 0x1a
+rb @game+50 0x02
+expect mem @game+50 0x32 0x33
+rb @game+98 0x03
+expect mem @game+98 0x62 0x63 0x64
+rb @game.count 0x01
+expect mem @game.count 0x65
+
+# Harmless press (no ingredients selected): tags the input
+# device so the pre-frame shows keyboard help, matching the
+# post-win frame's input state for the CRC comparison.
+press APOSTROPHE
+run 500000
+
+# Pre-win frame: count=101 -> help lines, no banner.
+# Record its CRC32; the post-win frame must differ.
+frame 4000000 pre.ppm
+
+
+# The last combine: electricity(25=0x19) + metal(52=0x34) -> wire(101).
+# 20 presses at 500k T-states absorbs scancode drops; combine is
+# idempotent, so only the end state matters.
+wb @game.ingredient_a 0x19
+wb @game.ingredient_b 0x34
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+press APOSTROPHE
+run 500000
+# Drain: let any late scancodes settle before the checks.
+run 500000
+
+# The win landed: count=102, last_result=wire(0x65),
+# combine_failed=0, and wire sits in inventory[101].
+rb @game.count 0x01
+expect mem @game.count 0x66
+rb @game.last_result 0x02
+expect mem @game.last_result 0x65 0x00
+rb @game+101 0x01
+expect mem @game+101 0x65
+
+# Post-win frame: count=102 -> the banner replaces the help
+# lines.  Its CRC32 must differ from pre.ppm (compare the two
+# CRC32 lines in the log).  Screenshot for manual inspection.
+frame 4000000 post.ppm
+screenshot win.ppm
+
+quit

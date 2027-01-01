@@ -203,10 +203,16 @@ void game_render(void)
         draw_name_field("????",20,16);
     }
     draw_message_xy("------------------------------------",0,27);
-    // Adaptive help: show the controls of the device observed last; at boot
-    // (no input yet) show both. Padded lines erase the stale text when the
-    // device switches.
-    if(input_device==DEVICE_CONTROLLER) {
+    // Win state: every element discovered. Derived from count, not a flag -
+    // the owned-check in combine_ingredients() guarantees no duplicates, so
+    // count==102 means all 102 elements are in the inventory. The banner
+    // replaces the help lines; play continues (re-combining owned pairs is
+    // idempotent) until the player quits.
+    if(game.count>=102) {
+        draw_help_line("All 102 elements discovered - YOU WIN!",28);
+        draw_help_line("Keep combining, or ESC/Select to quit.",29);
+        draw_help_line("",30);
+    } else if(input_device==DEVICE_CONTROLLER) {
         draw_help_line("Pad: dpad, A/B pick, Start combine",28);
         draw_help_line("ESC or Select quits",29);
         draw_help_line("",30);

@@ -3,7 +3,8 @@
 Outstanding items from the 2026-12-31 progress review (zeal-headless 2.0.0-rc2).
 Verified working: boot, graphics init, UI render, keyboard input, ESC quit,
 game_init state, recipe/element tables (102/102 elements reachable, 98
-recipes, zero duplicate pairs — see Recipe data below).
+recipes, zero duplicate pairs — see Recipe data below), win state
+(count>=102 shows the banner — see Win state below).
 Game controller (SNES pad, user port) added 2026-12-31: poll path verified
 headless (stable idle reads, no phantom edges); button presses need real
 hardware — the headless frontend detaches port 1 and has no pad injection.
@@ -48,6 +49,23 @@ hardware — the headless frontend detaches port 1 and has no pad injection.
   (seaweed, eruption, mute, unmute, cloud, algae, ash) combine in attempt
   order, count 13 -> 20, inventory[13..19] = 50 1b 3b 5e 0f 01 03, each
   result added exactly once.
+
+## Win state — DONE 2026-12-31
+
+- [x] The game has an ending: at `game.count>=102` `game_render()` swaps the
+      help lines (rows 28-30) for a win banner ("All 102 elements discovered -
+      YOU WIN!" / "Keep combining, or ESC/Select to quit.").
+  - Derived from count, not a flag: the owned-check in combine_ingredients()
+    guarantees no duplicates, so count==102 means every element is discovered.
+    No new Game field, no game_init change, nothing to drift; sticky (count
+    never decreases) and play continues after the win (re-combining owned
+    pairs is idempotent).
+  - Both banner lines are exactly 38 chars = draw_help_line's cap.
+  - game_update() stays empty: the win needs no per-frame state.
+- Verified headless (tests/win_headless.txt): inventory seeded with all 101
+  elements except wire(101); electricity+metal combined through the real
+  path (20-press storm), count 101->102, wire lands in inventory[101],
+  last_result=wire, and the pre/post frame CRCs differ. 5/5 green.
 
 ## UI
 
@@ -123,8 +141,15 @@ hardware — the headless frontend detaches port 1 and has no pad injection.
 - [x] Test addresses are no longer hardcoded: `tools/resolve_tests.py`
       expands `@game`, `@game.count`, `@game+13`, `@pad1`-style tokens from
       bin/128alch.map plus the struct layout parsed out of src/game.c;
-      `tools/run_headless.py` does resolve + run + report in one step
-      (4/4 green as of 2026-12-31: combine, help, recipes, scroll).
+      `tools/run_headless.py` does resolve + run + report in one step;
+      `make test` wraps it (5/5 green as of 2026-12-31: combine, help,
+      recipes, scroll, win).
+- [x] Add `tests/win_headless.txt` (2026-12-31): win-state regression cover.
+      Seeds element ids 0..100 (all except wire) in four chunked wb lines,
+      combines electricity+metal through a 20-press storm, and checks
+      count=102, inventory[101]=wire, last_result=wire, plus pre/post frame
+      CRCs (banner + count line).  v1 wrote every chunk at @game+0 - the
+      storm combined wind+air - and the chunk-boundary spot checks caught it.
 
 ### Notes for future test sessions
 
@@ -137,13 +162,13 @@ hardware — the headless frontend detaches port 1 and has no pad injection.
   `python tools/run_headless.py` resolves, runs and reports all tests in one
   step; `--table` dumps the token table; unknown tokens are a hard error, so
   a renamed symbol fails loudly instead of resolving to a stale address.
-  Reference offsets at the 2026-12-31 build (parsed, never guessed):
-  inventory[256] @ `0xA596`, then `count` @ `0xA696`, `old_active` `0xA697`,
-  `active` `0xA698`, `top` `0xA699`, `ingredient_a` `0xA69A`,
-  `ingredient_b` `0xA69B`, `last_result` `0xA69C`, `combine_failed` `0xA69D`
-  (inventory[4] @ `0xA59A`; +99 bytes of scrolling code moved everything
-  +0x63 and the recipe rewire +6 more). Also: `input_device` @ `0xA0E9`,
-  `pad1` @ `0xA69F`, `pad2` @ `0xA6A1`.
+  Reference offsets at the win-banner build (parsed, never guessed):
+  inventory[256] @ `0xA60B`, then `count` @ `0xA70B`, `old_active` `0xA70C`,
+  `active` `0xA70D`, `top` `0xA70E`, `ingredient_a` `0xA70F`,
+  `ingredient_b` `0xA710`, `last_result` `0xA711`, `combine_failed` `0xA712`
+  (inventory[4] @ `0xA60F`; the win banner added code to game.c, shifting
+  every post-_TEXT symbol +0x75 from the recipe-rewire build). Also:
+  `input_device` @ `0xA15E`, `pad1` @ `0xA714`, `pad2` @ `0xA716`.
 - `expect mem` / `wb` byte arguments must start with a digit and use `0x` for
   hex: bare `53` parses as decimal 53 (0x35), and `1d`/`ff` are rejected
   ("Invalid byte") which silently aborts the whole check. A trailing `#`
