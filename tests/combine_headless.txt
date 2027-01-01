@@ -37,7 +37,7 @@
 #    over the "n" of "Enter"). Compare several pixels/expect checks, not one
 #    screenshot.
 #
-# 7. Addresses below come from bin/128alch.map (game @ 0xA52D in the current
+# 7. Addresses below come from bin/128alch.map (game @ 0xA590 in the current
 #    build). Re-derive after code changes that shift BSS:
 #    Select-String -Path bin\128alch.map -Pattern '_game'
 #    Layout: inventory[256] @ base, then count, old_active, active, top,
@@ -47,15 +47,15 @@ run 8000000
 
 # Initial state: inventory seeds air/water/earth/fire (00 62 17 1d), count=4,
 # all NO_ELEMENT sentinels (0xff) set, combine_failed=0.
-expect mem 0xA52D 0x00 0x62 0x17 0x1d
-expect mem 0xA62D 0x04 0x00 0x00 0x00 0xff 0xff 0xff 0x00
+expect mem 0xA590 0x00 0x62 0x17 0x1d
+expect mem 0xA690 0x04 0x00 0x00 0x00 0xff 0xff 0xff 0x00
 # Pad idle: port 1 is detached in headless, so poll_controller() must see
 # a stable 0x0000 (pull-up high -> cpl -> released): no phantom edges.
-expect mem 0xA636 0x00 0x00
+expect mem 0xA699 0x00 0x00
 
 # Phase 1: water (inventory slot 1) + fire (slot 3) = steam.
-wb 0xA631 0x01
-wb 0xA632 0x03
+wb 0xA694 0x01
+wb 0xA695 0x03
 press APOSTROPHE
 run 2000000
 press APOSTROPHE
@@ -66,14 +66,14 @@ release APOSTROPHE
 run 2000000
 # count grew to 5; inventory[4] = steam (element 0x53);
 # last_result = steam, combine_failed = 0.
-expect mem 0xA62D 0x05
-expect mem 0xA531 0x53
-expect mem 0xA633 0x53 0x00
+expect mem 0xA690 0x05
+expect mem 0xA594 0x53
+expect mem 0xA696 0x53 0x00
 screenshot combine_success.ppm
 
 # Phase 2: water (slot 1) + steam (slot 4) = no recipe.
-wb 0xA631 0x01
-wb 0xA632 0x04
+wb 0xA694 0x01
+wb 0xA695 0x04
 press APOSTROPHE
 run 2000000
 press APOSTROPHE
@@ -84,9 +84,9 @@ release APOSTROPHE
 run 2000000
 # last_result = NO_ELEMENT, combine_failed = 1; count unchanged;
 # steam still in inventory.
-expect mem 0xA633 0xff 0x01
-expect mem 0xA62D 0x05
-expect mem 0xA531 0x53
+expect mem 0xA696 0xff 0x01
+expect mem 0xA690 0x05
+expect mem 0xA594 0x53
 screenshot combine_fail.ppm
 
 quit

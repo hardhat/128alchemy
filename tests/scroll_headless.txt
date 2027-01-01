@@ -1,0 +1,385 @@
+# Headless inventory-scrolling test for 128 Alchemy (zeal-headless --console).
+#
+# Usage (from any directory; paths assume the zeal/ workspace layout):
+#   $emu = ..\Zeal-NativeEmulator\build-win64\zeal-headless.exe
+#   $rom = ..\Zeal-8-bit-OS\build\os_with_romdisk.img
+#   Get-Content tests\scroll_headless.txt | & $emu --console --rom $rom --uprog bin\128alch.bin > scroll.log
+#   # then check scroll.log: the two rb dumps match the clamped states,
+#   # no "Memory" mismatch lines, no "Invalid byte".
+#
+# What this proves:
+# - game.top is maintained by movement: the 23-item window (rows 4-26)
+#   follows the highlighted item down and back up.
+# - The scroll clamps at both ends (active stops at count-1 / 0, top stops
+#   at 0 / count-INVENTORY_WINDOW), so the list cannot overrun the
+#   row-27 separator.
+#
+# Storm design (absorbs the OS keyboard ISR scancode-drop flakiness, see
+# combine_headless.txt): movement is not idempotent, so instead of counting
+# exact presses we overshoot. Seeding count=30 needs 29 DOWN moves to reach
+# the clamp; 80 presses are sent. Measured scancode delivery is ~70% (a
+# 40-press run delivered 28 moves), so 80 presses leave ~27 spare moves -
+# tolerating a drop rate up to ~64%. The clamped end state (active=29,
+# old_active=28, top=7) is drop-proof: extra presses hit the clamp and
+# change nothing. Same for the UP storm (29 moves back to the top). A run
+# of 500k T-states between presses keeps the keyboard ring far from
+# overflowing (the game drains 32 keys per process_input call).
+#
+# The rb dumps before each expect mem leave the actual state in the log
+# even when a check fails (expect mem aborts at the FIRST mismatched byte).
+#
+# What this CANNOT prove headless: the exact on-screen window contents
+# (which items appear on which rows). The scroll state machine is verified
+# via memory; the draw is window-relative arithmetic sharing the code path
+# that already draws correctly at top=0. scroll.ppm is captured at the end
+# for manual inspection.
+#
+# Lessons applied: run 8000000 first; comments on their own lines only;
+# 0x-prefixed hex bytes; addresses from bin/128alch.map (game @ 0xA590 in
+# the current build - re-derive after any rebuild:
+#   Select-String -Path bin\128alch.map -Pattern "_game")
+
+run 8000000
+
+# Seed: 30 inventory slots with element indices 0x00..0x1d (all valid
+# names), count=30, old_active=0, active=0, top=0 (the last four bytes
+# are contiguous: count, old_active, active, top).
+wb 0xA590 0x00 0x01 0x02 0x03 0x04 0x05 0x06 0x07 0x08 0x09 0x0a 0x0b 0x0c 0x0d 0x0e 0x0f 0x10 0x11 0x12 0x13 0x14 0x15 0x16 0x17 0x18 0x19 0x1a 0x1b 0x1c 0x1d
+wb 0xA690 0x1e 0x00 0x00 0x00
+expect mem 0xA590 0x00 0x01 0x02 0x03
+expect mem 0xA690 0x1e 0x00 0x00 0x00
+
+# DOWN storm: 80 presses, 29 moves needed -> clamped end state.
+# count=0x1e, old_active=0x1c(28), active=0x1d(29), top=7.
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+rb 0xA690 0x04
+expect mem 0xA690 0x1e 0x1c 0x1d 0x07
+
+# UP storm: 80 presses, 29 moves needed -> back to the top.
+# count=0x1e, old_active=0x01, active=0x00, top=0.
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+rb 0xA690 0x04
+expect mem 0xA690 0x1e 0x01 0x00 0x00
+
+# For manual inspection: window should show items 0-22 with ">" at row 4.
+screenshot scroll.ppm
+
+quit

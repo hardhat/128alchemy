@@ -8,6 +8,11 @@
 // Sentinel value meaning "no element" (no ingredient selected, no result).
 #define NO_ELEMENT 0xFF
 
+// Inventory scroll window: tilemap rows 4-26 (row 27 is the separator).
+// game.top is the first visible inventory index; game_handle_input keeps
+// the highlighted item inside the window.
+#define INVENTORY_WINDOW 23
+
 struct Game {
     uint8_t inventory[256]; // What elements are in the player's inventory.
     uint8_t count;  // How many elements we've found in the inventory.
@@ -149,13 +154,20 @@ void game_render(void)
     for(int i=4;i<37;i++) {
         draw_message_xy("|",19,i);
     }
-    for(int i=0;i<game.count;i++) {
+    // Scroll window: only the INVENTORY_WINDOW items starting at game.top
+    // are drawn, at window-relative rows.
+    for(uint8_t i=game.top; i<game.count && i<game.top+INVENTORY_WINDOW; i++) {
+        uint8_t row=i-game.top;
         uint8_t tile=game.inventory[i];
-        draw_message_xy(elements[tile].name,3,i+4);
-        draw_tile_xy(elements[tile].tile_number|128,1,i+4);
+        draw_message_xy(elements[tile].name,3,row+4);
+        draw_tile_xy(elements[tile].tile_number|128,1,row+4);
     }
-    draw_tile_xy(' ',0,game.old_active+4);
-    draw_tile_xy('>',0,game.active+4);
+    // Highlight markers are window-relative too. Both are always inside the
+    // window: game_handle_input adjusts game.top on every move, and
+    // old_active is adjacent to active, so the invariant
+    // top <= old_active,active < top+INVENTORY_WINDOW holds.
+    draw_tile_xy(' ',0,game.old_active-game.top+4);
+    draw_tile_xy('>',0,game.active-game.top+4);
     draw_message_xy("Combine",20,4);
     // Ingredient A slot
     if(game.ingredient_a!=NO_ELEMENT) {
@@ -264,11 +276,15 @@ void game_handle_input(uint8_t input, bool down)
             if(game.active>0) {
                 game.old_active=game.active;
                 game.active--;
+                // Scroll the window up if the highlight left it.
+                if(game.active<game.top) game.top=game.active;
             }
         } else if(input==INPUT_DOWN) {
             if(game.active<game.count-1) {
                 game.old_active=game.active;
                 game.active++;
+                // Scroll the window down if the highlight left it.
+                if(game.active>=game.top+INVENTORY_WINDOW) game.top=game.active-(INVENTORY_WINDOW-1);
             }
         } else if(input==INPUT_A) {
             game.ingredient_a=game.active;

@@ -54,10 +54,16 @@ hardware — the headless frontend detaches port 1 and has no pad injection.
 
 ## UI
 
-- [ ] Inventory scrolling: `game.top` is declared but never used; all `count`
-      items draw at row `i+4`, so past ~23 items the list overruns the
-      row-27 separator and the Recent/help area — implement a 23-row
-      scrolling window
+- [x] Inventory scrolling — DONE 2026-12-31: `INVENTORY_WINDOW` (23 rows,
+      tilemap rows 4-26, row 27 stays the separator) in game.c.
+      `game_handle_input` scrolls `game.top` when the highlight leaves the
+      window (up: `top=active`; down: `top=active-22`); `game_render` draws
+      only items `[top, top+23)` at window-relative rows and both highlight
+      markers relative to `top` (invariant `top <= old_active,active <
+      top+23` holds because every move adjusts `top`). Verified headless in
+      tests/scroll_headless.txt: 30 seeded items, DOWN storm clamps at
+      active=29/top=7, UP storm returns to active=0/top=0 (exact `rb` dumps
+      in the log).
 - [x] Reconcile input mapping with the on-screen help text — DONE 2026-12-31
   via controller support + adaptive help (chose the help-text direction;
   remapping keys risked the scancode-drop flakiness):
@@ -101,30 +107,46 @@ hardware — the headless frontend detaches port 1 and has no pad injection.
       `frame` (waits for a completed scanout, prints frame CRC32 — exact and
       immune to mid-render captures). Boot CRC != post-keypress CRC proves
       the device switch; two captures in the same state prove stability.
-- [ ] Optional: extend the script with a full keyboard-driven session
-      (arrows/V/B) once the ISR scancode-drop flakiness below is worked around
+- [x] Add `tests/scroll_headless.txt` (2026-12-31): scrolling-window check.
+      Seeds 30 items, then DOWN/UP press storms (80 presses each — overshoot
+      absorbs the ~70% scancode delivery, see notes) and verifies the clamped
+      end states via `rb` dumps + `expect mem` on count/old_active/active/top
+      (bottom clamp: active=29, top=7; top clamp: active=0, top=0).
+- [x] Extend the scripts with the remaining keyboard paths — arrows now
+      covered by tests/scroll_headless.txt (movement storms), V/B/' by
+      tests/combine_headless.txt; the scancode-drop flakiness is worked
+      around with overshoot storms (see notes below), not fixed
 
 ### Notes for future test sessions
 
-- `game` struct (virtual addresses, from the link map — **re-derive after any
-  rebuild that shifts BSS**: `Select-String -Path bin\128alch.map -Pattern '_game'`):
-  inventory[256] @ `0xA52D`, then `count` @ `0xA62D`, `old_active` `0xA62E`,
-  `active` `0xA62F`, `top` `0xA630`, `ingredient_a` `0xA631`,
-  `ingredient_b` `0xA632`, `last_result` `0xA633`, `combine_failed` `0xA634`
-  (shifted +0x1A0 on 2026-12-31: pad/input_device BSS added before `_game`).
-  Also: `input_device` @ `0xA080`, `pad1` @ `0xA636`, `pad2` @ `0xA638`.
+- `game` struct (virtual addresses, from the link map — **re-derive after EVERY
+  rebuild**: `Select-String -Path bin\128alch.map -Pattern '_game'`). Code
+  growth in any linked file shifts _TEXT and moves every data symbol — the
+  linker lays out _TEXT before the data areas.
+  inventory[256] @ `0xA590`, then `count` @ `0xA690`, `old_active` `0xA691`,
+  `active` `0xA692`, `top` `0xA693`, `ingredient_a` `0xA694`,
+  `ingredient_b` `0xA695`, `last_result` `0xA696`, `combine_failed` `0xA697`
+  (inventory[4] @ `0xA594`; +99 bytes of scrolling code in game.c moved
+  everything +0x63 on 2026-12-31). Also: `input_device` @ `0xA0E3`,
+  `pad1` @ `0xA699`, `pad2` @ `0xA69B`.
 - `expect mem` / `wb` byte arguments must start with a digit and use `0x` for
   hex: bare `53` parses as decimal 53 (0x35), and `1d`/`ff` are rejected
   ("Invalid byte") which silently aborts the whole check. A trailing `#`
   comment on a command line is parsed as a byte too ("Invalid byte: #") and
   aborts the check — keep comments on their own lines. A passing `expect mem`
-  prints nothing; only a mismatch prints "Memory 0x....: expected/got".
+  prints nothing; a mismatch prints "Memory 0x....: expected/got" and ABORTS
+  at the first bad byte — put an `rb ADDR COUNT` dump before each check so
+  the log shows the actual state when one fails.
 - Keyboard scancodes are **not reliably delivered**: the Zeal OS keyboard ISR
   occasionally misses a PS2 scancode edge (the device transmits each byte once,
   no retransmit), and a missed `0xF0` BREAK makes the driver treat the
   following scancode as a fresh press. Seed state with `wb` where possible and
   send the one needed keypress three times (combine is idempotent, so dropped
-  or duplicated scancodes can't corrupt verified state)
+  or duplicated scancodes can't corrupt verified state). Measured delivery
+  is ~70% (a 40-press storm delivered 28 moves): movement tests are NOT
+  idempotent, so overshoot instead — 80 presses for the 29 needed moves
+  leaves ~27 spare and tolerates drop rates up to ~64%; the clamped end
+  state absorbs any extra presses.
 - `screenshot` can catch a mid-render frame: `game_render` draws the x=19
   separator (rows 4-36) before the row 28-29 help text, so a partial frame
   shows `|` overwriting the `n` of "Enter". Verify state with `expect`, not a
