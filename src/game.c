@@ -160,7 +160,10 @@ void game_render(void)
     for(uint8_t i=game.top; i<game.count && i<game.top+INVENTORY_WINDOW; i++) {
         uint8_t row=i-game.top;
         uint8_t tile=game.inventory[i];
-        draw_message_xy(elements[tile].name,3,row+4);
+        // Padded to 16 chars (x=3..18, up to the x=19 separator) so a longer
+        // name that passed through this row while scrolling is fully erased -
+        // otherwise "air" over "water" renders as "airer".
+        draw_name_field(elements[tile].name,3,row+4);
         draw_tile_xy(elements[tile].tile_number|128,1,row+4);
     }
     // Highlight markers are window-relative too. Both are always inside the

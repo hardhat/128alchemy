@@ -142,14 +142,25 @@ hardware — the headless frontend detaches port 1 and has no pad injection.
       expands `@game`, `@game.count`, `@game+13`, `@pad1`-style tokens from
       bin/128alch.map plus the struct layout parsed out of src/game.c;
       `tools/run_headless.py` does resolve + run + report in one step;
-      `make test` wraps it (5/5 green as of 2026-12-31: combine, help,
-      recipes, scroll, win).
+      `make test` wraps it (6/6 green as of 2026-12-31: combine, help,
+      recipes, scroll, scrollfix, win).
 - [x] Add `tests/win_headless.txt` (2026-12-31): win-state regression cover.
       Seeds element ids 0..100 (all except wire) in four chunked wb lines,
       combines electricity+metal through a 20-press storm, and checks
       count=102, inventory[101]=wire, last_result=wire, plus pre/post frame
       CRCs (banner + count line).  v1 wrote every chunk at @game+0 - the
       storm combined wind+air - and the chunk-boundary spot checks caught it.
+- [x] Fix the scroll render bug + add `tests/scrollfix_headless.txt`
+      (2026-12-31): inventory names were drawn with draw_message_xy (no
+      padding), so after a scroll excursion a short name landing on a row
+      that held a longer name kept the tail ("air" over "water" -> "airer",
+      "fire" over "pressure" -> "firesure").  The fix draws names with
+      draw_name_field (padded to 16 chars, x=3..18, up to the x=19
+      separator).  The test seeds the user's exact 24-item inventory, runs
+      a full DOWN+UP excursion, and compares frame CRCs: equal with the
+      fix, different without - both directions verified on real builds
+      (clean e6179a4c; buggy after-frame a2a691d7, fixed after-frame
+      e6179a4c).  The padding swap is size-neutral: symbol layout unmoved.
 
 ### Notes for future test sessions
 

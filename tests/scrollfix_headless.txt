@@ -1,0 +1,410 @@
+# Headless scroll-render regression test for 128 Alchemy (zeal-headless
+# --console).  Covers the "airer" bug: inventory names drawn without
+# padding kept the tail of a longer name that passed through the row while
+# scrolling (air over water -> "airer", fire over pressure -> "firesure",
+# steam over earthquake -> "steamquake", ...).  The fix pads names to 16
+# chars with draw_name_field (x=3..18, up to the x=19 separator).
+#
+# Usage (recommended):
+#   make test TESTS=scrollfix        (or: python tools/run_headless.py scrollfix)
+#
+# How the render is verified (the tilemap is ZVB VRAM, not Z80 RAM, so
+# rb/expect cannot read the pixels):
+#   1. Seed the user's exact 24-item inventory; capture clean.ppm (fresh
+#      render, top=0, no scroll history) -> CRC32 reference.
+#   2. Fire a full DOWN+UP scroll excursion (80-press storms, the scroll
+#      test's proven pattern) so long names pass through every row, then
+#      capture after.ppm at the same state (top=0, active=0).
+#   3. PASS criterion: the two CRC32 lines are EQUAL.  With the padding
+#      fix every cell touched during the excursion is fully redrawn, so
+#      the frames are pixel-identical.  Without the fix the leftover tails
+#      diverge the CRCs.  Comparing the CRC32 lines is the manual step
+#      (same convention as help_headless.txt).
+#   4. The rb/expect checks automate the scroll-state part: after the
+#      storms, count=24, old_active=1, active=0, top=0, and the 24th item
+#      (atomic bomb) sits just below the 23-row window.
+#
+# The single APOSTROPHE press before clean.ppm is harmless (no ingredients
+# selected; combine_ingredients returns early) and only tags
+# input_device=DEVICE_KEYBOARD, so both frames show keyboard-state help and
+# the CRC comparison is not polluted by the boot->keys help switch.
+#
+# Lessons applied: run 8000000 first; comments on their own lines only;
+# 0x-prefixed hex bytes; rb dumps precede each expect mem; addresses are
+# named tokens resolved from bin/128alch.map by tools/resolve_tests.py;
+# storms with end-state checks, never exact-press assertions (scancode
+# delivery is lossy and phase-correlated).
+
+run 8000000
+
+# Seed the user's exact inventory (element ids; slot i holds id items[i]).
+# count=24, old_active/active/top=0 from game_init.
+# The hidden 24th item (atomic bomb) is below the 23-row window.
+wb @game 0x00 0x62 0x17 0x1d 0x42 0x4f 0x16 0x1a 0x04 0x45 0x3a 0x53 0x18 0x3f 0x23 0x49 0x2a 0x0b 0x1c 0x10 0x14 0x3e 0x50 0x05
+wb @game.count 0x18
+
+# Harmless press: tags the input device so both frames are in
+# the same keyboard-help state for the CRC comparison.
+press APOSTROPHE
+run 500000
+
+# Reference frame: fresh render of the seeded state, top=0.
+# Record this CRC32; after.ppm must match it exactly.
+frame 4000000 clean.ppm
+
+
+# Excursion part 1: DOWN storm.  80 presses for the 23 moves to the
+# bottom clamp (active=23, top=1); surplus presses clamp harmlessly.
+# Long names pass through rows that later hold short names.
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+press DOWN
+run 500000
+# Drain: let any late scancodes settle.
+run 500000
+
+# Verify the bottom clamp before scrolling back: count=24,
+# old_active=22, active=23, top=1 (the last successful move was
+# 22->23; clamped presses after that don't touch old_active).
+rb @game.count 0x04
+expect mem @game.count 0x18 0x16 0x17 0x01
+
+
+# Excursion part 2: UP storm back to the top clamp (active=0, top=0,
+# old_active=1).  Now every row is redrawn with top=0 names - with
+# the padding fix the excursion's content is fully erased.
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+press UP
+run 500000
+# Drain: let any late scancodes settle.
+run 500000
+
+# Scroll state after the excursion: count=24, old_active=1,
+# active=0, top=0.
+rb @game.count 0x04
+expect mem @game.count 0x18 0x01 0x00 0x00
+# The 24th item (atomic bomb=5) sits just below the window.
+rb @game+23 0x01
+expect mem @game+23 0x05
+
+# Post-excursion frame: same state as clean.ppm.  Its CRC32 must
+# EQUAL clean.ppm's (padding erases every excursion leftover).
+# Screenshot for manual inspection: names should be exactly
+# air/water/earth/fire/pressure/... with no leftover tails.
+frame 4000000 after.ppm
+screenshot scrollfix.ppm
+
+quit
