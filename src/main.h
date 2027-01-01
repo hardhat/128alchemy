@@ -21,6 +21,14 @@ enum INPUT
     MAX_INPUT
 };
 
+// Which input device was observed last - drives the on-screen help text.
+enum INPUT_DEVICE {
+    DEVICE_NONE,        // No input yet: show controls for both devices.
+    DEVICE_KEYBOARD,
+    DEVICE_CONTROLLER
+};
+extern uint8_t input_device;
+
 #define SPRITE_FLAG_PRIORITY 0x02
 #define SPRITE_FLAG_FLIP_Y 0x04
 #define SPRITE_FLAG_FLIP_X 0x08

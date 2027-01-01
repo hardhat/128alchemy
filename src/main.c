@@ -29,6 +29,7 @@
 #include "img.h"
 #include "main.h"
 #include "game.h"
+#include "pad.h"
 
 gfx_context ctx;
 uint8_t sprite_count=0;
@@ -36,6 +37,8 @@ uint8_t last_sprite_count=0;
 gfx_sprite sprites[128];
 
 bool done;
+
+uint8_t input_device = DEVICE_NONE; // Last-observed input device (help text).
 
 zos_dev_t ser;
 
@@ -204,6 +207,49 @@ void send_input(uint8_t input, bool down)
     game_handle_input(input, down);
 }
 
+// Pad bit -> game input mapping (pad.h bit order). MAX_INPUT = unused.
+// SELECT quits directly in poll_controller() (like KB_ESC in handle_input).
+static const uint8_t map_controller[12] = {
+    INPUT_B,       // bit 0:  B      - second ingredient
+    MAX_INPUT,     // bit 1:  Y      - unused
+    MAX_INPUT,     // bit 2:  SELECT - quit (poll_controller)
+    INPUT_SELECT,  // bit 3:  START  - combine
+    INPUT_UP,      // bit 4:  UP
+    INPUT_DOWN,    // bit 5:  DOWN
+    INPUT_LEFT,    // bit 6:  LEFT
+    INPUT_RIGHT,   // bit 7:  RIGHT
+    INPUT_A,       // bit 8:  A      - first ingredient
+    MAX_INPUT,     // bit 9:  X      - unused
+    MAX_INPUT,     // bit 10: L      - unused
+    MAX_INPUT      // bit 11: R      - unused
+};
+
+static void poll_controller(void)
+{
+    // The polled pad is the primary device: a latch read has no events to
+    // lose, unlike the keyboard ring (the OS ISR can starve during zvb
+    // render windows). Press edges become one-shot inputs, like key latches.
+    // A detached port reads 0x0000, so keyboard-only play (and the headless
+    // CI) is unaffected. Only port 1 is read: the headless SNES mouse sits
+    // on port 2 and its stray bits must not leak into game input.
+    static uint16_t pad_prev = 0;
+    pad_poll();
+    uint16_t pad = pad1;
+    uint16_t edge = pad & (uint16_t)~pad_prev;
+    pad_prev = pad;
+    if (edge & PAD_SELECT) {
+        done = true;                      // SELECT quits, like KB_ESC.
+    }
+    if (edge) {
+        input_device = DEVICE_CONTROLLER; // Help text follows the pad.
+        for(uint8_t i=0;i<12;i++) {
+            if(edge & (1<<i)) {
+                send_input(map_controller[i], true);
+            }
+        }
+    }
+}
+
 void process_input(void)
 {
     unsigned char keys[32];
@@ -224,26 +270,13 @@ void process_input(void)
                     pressed = true;
                     continue;
                 }
+                input_device = DEVICE_KEYBOARD; // Help text follows keys.
                 send_input(input, pressed);
                 pressed=true;
             }
         }
     } while(size>0);
-#if 0
-    // Scan for game controller
-    uint16_t value = controller_read();
-    uint16_t changed = value ^ controller_state;
-    if(changed) debug_logf("Ctrl: %04x, %04x", value, changed);
-    controller_state = value;
-    // Edge triggered
-    for(uint8_t i=0;i<12;i++) {
-        if(changed & (1<<i)) {
-            uint8_t input = map_controller[i];
-            bool down = (value & (1<<i)) == 0;
-            send_input(input, down);
-        }
-    }
-#endif
+    poll_controller();
 }
 
 
@@ -252,6 +285,7 @@ int main() {
     /* Initialize the keyboard by setting it to raw and non-blocking */
     void* arg = (void*) (KB_READ_NON_BLOCK | KB_MODE_RAW);
     ioctl(DEV_STDIN, KB_CMD_SET_MODE, arg);
+    pad_init();   // user-port PIO for polled SNES-style pads (pad.asm)
     game_init();
 
     done=false;

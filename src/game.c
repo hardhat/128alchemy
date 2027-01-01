@@ -125,6 +125,19 @@ static void draw_name_field(const char *name, uint8_t x, uint8_t y)
     draw_message_xy((const uint8_t *)buffer,x,y);
 }
 
+// Draw one help line padded to 38 characters so a shorter line erases
+// the stale text (the help content switches with the input device).
+static void draw_help_line(const char *text, uint8_t y)
+{
+    char buffer[40];
+    uint8_t len=strlen(text);
+    if(len>38) len=38;
+    memcpy(buffer,text,len);
+    memset(buffer+len,' ',38-len);
+    buffer[38]='\0';
+    draw_message_xy((const uint8_t *)buffer,0,y);
+}
+
 void game_render(void)
 {
     char buffer[128];
@@ -177,8 +190,22 @@ void game_render(void)
         draw_name_field("????",20,16);
     }
     draw_message_xy("------------------------------------",0,27);
-    draw_message_xy("Move with arrows, Enter to select",0,28);
-    draw_message_xy("Backspace to clear, ESC to quit",0,29);
+    // Adaptive help: show the controls of the device observed last; at boot
+    // (no input yet) show both. Padded lines erase the stale text when the
+    // device switches.
+    if(input_device==DEVICE_CONTROLLER) {
+        draw_help_line("Pad: dpad, A/B pick, Start combine",28);
+        draw_help_line("ESC or Select quits",29);
+        draw_help_line("",30);
+    } else if(input_device==DEVICE_KEYBOARD) {
+        draw_help_line("Keys: arrows, V/B pick, ' combine",28);
+        draw_help_line("ESC or Select quits",29);
+        draw_help_line("",30);
+    } else {
+        draw_help_line("Pad: dpad, A/B pick, Start combine",28);
+        draw_help_line("Keys: arrows, V/B pick, ' combine",29);
+        draw_help_line("ESC or Select quits",30);
+    }
 }
 
 void combine_ingredients()

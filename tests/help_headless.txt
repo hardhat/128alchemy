@@ -1,0 +1,48 @@
+# Headless adaptive-help test for 128 Alchemy (zeal-headless --console).
+#
+# Usage (from any directory; paths assume the zeal/ workspace layout):
+#   $emu = ..\Zeal-NativeEmulator\build-win64\zeal-headless.exe
+#   $rom = ..\Zeal-8-bit-OS\build\os_with_romdisk.img
+#   Get-Content tests\help_headless.txt | & $emu --console --rom $rom --uprog bin\128alch.bin > help.log
+#   # then compare the "CRC32" lines: boot != keys, keys1 == keys2
+#
+# Why `frame` instead of `screenshot`:
+# `frame` waits for a completed scanout and prints the frame CRC32, so the
+# comparison is exact and immune to mid-render captures. `screenshot`
+# force-renders on first use and may catch a partial frame.
+#
+# What this proves:
+# - Boot (DEVICE_NONE): help shows BOTH control sets (pad + keys lines).
+# - After one keypress (DEVICE_KEYBOARD): help switches to the keyboard
+#   lines only, and stays stable across frames.
+# - The pad poll path runs without interference: a detached user port reads
+#   0x0000 (pull-up), so poll_controller() never fires a phantom edge and
+#   input_device never flips to DEVICE_CONTROLLER on its own.
+#
+# What this CANNOT prove headless:
+# - The DEVICE_CONTROLLER branch (pad lines shown after a pad edge): the
+#   headless frontend detaches SNES port 1 and has no pad-injection
+#   command. Verify pad presses on real hardware.
+#
+# The single APOSTROPHE press is harmless: no ingredients are selected, so
+# combine_ingredients() returns early; it only tags input_device.
+#
+# Lessons applied from combine_headless.txt: run 8000000 first (graphics
+# init burns ~6.5M T-states; early key events are dropped); comments on
+# their own lines only (trailing # parses as a byte and aborts the command).
+
+run 8000000
+
+# Boot state: DEVICE_NONE -> both control sets on screen.
+frame 4000000 boot.ppm
+
+# One keypress tags input_device = DEVICE_KEYBOARD.
+press APOSTROPHE
+run 4000000
+
+# Keyboard help lines, captured twice to prove stability (no flicker).
+frame 4000000 keys1.ppm
+run 4000000
+frame 4000000 keys2.ppm
+
+quit

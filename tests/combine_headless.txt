@@ -27,13 +27,17 @@
 # 5. `expect mem` bytes MUST start with a digit and use 0x for hex:
 #    "53" parses as decimal 53 (0x35), "1d"/"ff" are rejected outright and
 #    silently abort the check. Always 0x-prefix hex bytes.
+#    Trailing "#" comments on a command line are parsed as bytes too
+#    ("Invalid byte: #") and abort the check - keep comments on their
+#    own lines. A passing `expect mem` prints nothing; only a mismatch
+#    prints "Memory 0x....: expected ... got ...".
 #
 # 6. Screenshots may catch a mid-render frame (game_render draws the x=19
 #    separator before the row 28-29 help text, so a partial frame shows "|"
 #    over the "n" of "Enter"). Compare several pixels/expect checks, not one
 #    screenshot.
 #
-# 7. Addresses below come from bin/128alch.map (game @ 0xA38D in the current
+# 7. Addresses below come from bin/128alch.map (game @ 0xA52D in the current
 #    build). Re-derive after code changes that shift BSS:
 #    Select-String -Path bin\128alch.map -Pattern '_game'
 #    Layout: inventory[256] @ base, then count, old_active, active, top,
@@ -43,12 +47,15 @@ run 8000000
 
 # Initial state: inventory seeds air/water/earth/fire (00 62 17 1d), count=4,
 # all NO_ELEMENT sentinels (0xff) set, combine_failed=0.
-expect mem 0xA38D 0x00 0x62 0x17 0x1d
-expect mem 0xA48D 0x04 0x00 0x00 0x00 0xff 0xff 0xff 0x00
+expect mem 0xA52D 0x00 0x62 0x17 0x1d
+expect mem 0xA62D 0x04 0x00 0x00 0x00 0xff 0xff 0xff 0x00
+# Pad idle: port 1 is detached in headless, so poll_controller() must see
+# a stable 0x0000 (pull-up high -> cpl -> released): no phantom edges.
+expect mem 0xA636 0x00 0x00
 
 # Phase 1: water (inventory slot 1) + fire (slot 3) = steam.
-wb 0xA491 0x01
-wb 0xA492 0x03
+wb 0xA631 0x01
+wb 0xA632 0x03
 press APOSTROPHE
 run 2000000
 press APOSTROPHE
@@ -57,14 +64,16 @@ press APOSTROPHE
 run 2000000
 release APOSTROPHE
 run 2000000
-expect mem 0xA48D 0x05          # count grew to 5
-expect mem 0xA391 0x53          # inventory[4] = steam (element 0x53)
-expect mem 0xA493 0x53 0x00     # last_result = steam, combine_failed = 0
+# count grew to 5; inventory[4] = steam (element 0x53);
+# last_result = steam, combine_failed = 0.
+expect mem 0xA62D 0x05
+expect mem 0xA531 0x53
+expect mem 0xA633 0x53 0x00
 screenshot combine_success.ppm
 
 # Phase 2: water (slot 1) + steam (slot 4) = no recipe.
-wb 0xA491 0x01
-wb 0xA492 0x04
+wb 0xA631 0x01
+wb 0xA632 0x04
 press APOSTROPHE
 run 2000000
 press APOSTROPHE
@@ -73,9 +82,11 @@ press APOSTROPHE
 run 2000000
 release APOSTROPHE
 run 2000000
-expect mem 0xA493 0xff 0x01     # last_result = NO_ELEMENT, combine_failed = 1
-expect mem 0xA48D 0x05          # count unchanged
-expect mem 0xA391 0x53          # steam still in inventory
+# last_result = NO_ELEMENT, combine_failed = 1; count unchanged;
+# steam still in inventory.
+expect mem 0xA633 0xff 0x01
+expect mem 0xA62D 0x05
+expect mem 0xA531 0x53
 screenshot combine_fail.ppm
 
 quit

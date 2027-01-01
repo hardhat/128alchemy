@@ -1,7 +1,7 @@
 ZOS_PATH ?= ../Zeal-8-bit-OS
 ZVB_SDK_PATH ?= ../Zeal-VideoBoard-SDK
 BIN=bin/128alch.bin
-OBJ=obj/main.rel obj/game.rel obj/img.rel obj/dzx0_standard.rel
+OBJ=obj/main.rel obj/game.rel obj/img.rel obj/dzx0_standard.rel obj/pad.rel
 IMG=img/gfx_aa.zx0 img/gfx_ab.zx0 img/gfx_ac.zx0 img/gfx_ad.zx0
 CC=sdcc
 CFLAGS=-mz80 --std-c2x -c -I $(ZOS_PATH)/sdk/sdcc/include/ -I $(ZVB_SDK_PATH)/include --codeseg TEXT --debug
@@ -34,7 +34,8 @@ img/%.zts: img/%.gif
 	$(ZVB_SDK_PATH)/tools/zeal2gif/gif2zeal.py -i $<
 
 obj/game.rel: src/game.c src/game.h src/main.h
-obj/main.rel: src/main.c src/game.h src/img.h
+obj/main.rel: src/main.c src/game.h src/img.h src/pad.h
+obj/pad.rel: src/pad.asm
 obj/img.rel: src/img.asm $(IMG)
 
 clean:

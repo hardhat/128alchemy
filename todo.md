@@ -3,6 +3,9 @@
 Outstanding items from the 2026-12-31 progress review (zeal-headless 2.0.0-rc2).
 Verified working: boot, graphics init, UI render, keyboard input, ESC quit,
 game_init state, recipe/element tables (100/102 elements reachable).
+Game controller (SNES pad, user port) added 2026-12-31: poll path verified
+headless (stable idle reads, no phantom edges); button presses need real
+hardware — the headless frontend detaches port 1 and has no pad injection.
 
 ## Core gameplay (biggest gap) — DONE 2026-12-31
 
@@ -55,14 +58,22 @@ game_init state, recipe/element tables (100/102 elements reachable).
       items draw at row `i+4`, so past ~23 items the list overruns the
       row-27 separator and the Recent/help area — implement a 23-row
       scrolling window
-- [ ] Reconcile input mapping with the on-screen help text:
-  - Help says "Enter to select" — Enter maps to `INPUT_START`, handled nowhere
-  - Help says "Backspace to clear" — Backspace maps to `INPUT_B` (selects as
-    second ingredient), never clears
-  - The actual combine trigger is `'` / Right Shift (`INPUT_SELECT`),
-    undocumented
-  - Decide: remap keys (Enter = select, Backspace = clear) or update the help
-    text; `INPUT_X` / `INPUT_Y` / `INPUT_L` / `INPUT_R` are mapped but unused
+- [x] Reconcile input mapping with the on-screen help text — DONE 2026-12-31
+  via controller support + adaptive help (chose the help-text direction;
+  remapping keys risked the scancode-drop flakiness):
+  - Game controller is now the primary input: `src/pad.asm` / `src/pad.h`
+    (ported from karatefight, polled SNES pad on user-port PIO 0xd0/0xd2),
+    `poll_controller()` + `map_controller[]` in main.c merge pad edges over
+    the keyboard each tick. Mapping: d-pad move, A/B pick ingredients,
+    Start combine, Select quits (Y/X/L/R unused).
+  - Help text follows the last-observed device (`input_device` in main.h):
+    both control sets at boot, keyboard or pad lines after that device is
+    seen; `draw_help_line()` pads to 38 chars so stale text is erased.
+    The old mismatches ("Enter to select", "Backspace to clear") are gone —
+    help now names the real keys (V/B pick, `'` combine, ESC/Select quit).
+  - Verified headless: tests/combine_headless.txt (keyboard path unaffected,
+    pad idle stable) + tests/help_headless.txt (boot vs keyboard switch via
+    `frame` CRC32). Pad presses themselves: real hardware only.
 - [ ] `game_update()` is empty — add per-frame state (animation, timers) only
       if the game needs it
 
@@ -86,6 +97,10 @@ game_init state, recipe/element tables (100/102 elements reachable).
       ~6.5M T-states; earlier key events are dropped), state seeding via `wb`,
       `expect mem` checks instead of eyeballed `rb`, screenshots. ESC-to-quit
       was verified manually in an earlier session but isn't scripted.
+- [x] Add `tests/help_headless.txt` (2026-12-31): adaptive-help check using
+      `frame` (waits for a completed scanout, prints frame CRC32 — exact and
+      immune to mid-render captures). Boot CRC != post-keypress CRC proves
+      the device switch; two captures in the same state prove stability.
 - [ ] Optional: extend the script with a full keyboard-driven session
       (arrows/V/B) once the ISR scancode-drop flakiness below is worked around
 
@@ -93,12 +108,17 @@ game_init state, recipe/element tables (100/102 elements reachable).
 
 - `game` struct (virtual addresses, from the link map — **re-derive after any
   rebuild that shifts BSS**: `Select-String -Path bin\128alch.map -Pattern '_game'`):
-  inventory[256] @ `0xA38D`, then `count` @ `0xA48D`, `old_active` `0xA48E`,
-  `active` `0xA48F`, `top` `0xA490`, `ingredient_a` `0xA491`,
-  `ingredient_b` `0xA492`, `last_result` `0xA493`, `combine_failed` `0xA494`
+  inventory[256] @ `0xA52D`, then `count` @ `0xA62D`, `old_active` `0xA62E`,
+  `active` `0xA62F`, `top` `0xA630`, `ingredient_a` `0xA631`,
+  `ingredient_b` `0xA632`, `last_result` `0xA633`, `combine_failed` `0xA634`
+  (shifted +0x1A0 on 2026-12-31: pad/input_device BSS added before `_game`).
+  Also: `input_device` @ `0xA080`, `pad1` @ `0xA636`, `pad2` @ `0xA638`.
 - `expect mem` / `wb` byte arguments must start with a digit and use `0x` for
   hex: bare `53` parses as decimal 53 (0x35), and `1d`/`ff` are rejected
-  ("Invalid byte") which silently aborts the whole check
+  ("Invalid byte") which silently aborts the whole check. A trailing `#`
+  comment on a command line is parsed as a byte too ("Invalid byte: #") and
+  aborts the check — keep comments on their own lines. A passing `expect mem`
+  prints nothing; only a mismatch prints "Memory 0x....: expected/got".
 - Keyboard scancodes are **not reliably delivered**: the Zeal OS keyboard ISR
   occasionally misses a PS2 scancode edge (the device transmits each byte once,
   no retransmit), and a missed `0xF0` BREAK makes the driver treat the
