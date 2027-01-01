@@ -5,6 +5,9 @@
 #include "main.h"
 #include "game.h"
 
+// Sentinel value meaning "no element" (no ingredient selected, no result).
+#define NO_ELEMENT 0xFF
+
 struct Game {
     uint8_t inventory[256]; // What elements are in the player's inventory.
     uint8_t count;  // How many elements we've found in the inventory.
@@ -13,6 +16,8 @@ struct Game {
     uint8_t top;    // Which item is top of inventory
     uint8_t ingredient_a;   // The first ingredient for a combination.
     uint8_t ingredient_b;   // The second ingredient for a combination.
+    uint8_t last_result;    // Element index of the latest combine result, or NO_ELEMENT.
+    bool combine_failed;    // True if the latest combine attempt matched no recipe.
 } game;
 
 typedef struct {
@@ -97,13 +102,27 @@ void game_init(void)
     game.old_active=0; // What was active last time
     game.active=0;  // Active inventory item
     game.top=0;    // Inventory item at the top
-    game.ingredient_a=0;   // The first ingredient for a combination.
-    game.ingredient_b=0;   // The second ingredient for a combination.
+    game.ingredient_a=NO_ELEMENT;   // No ingredient selected yet.
+    game.ingredient_b=NO_ELEMENT;   // No ingredient selected yet.
+    game.last_result=NO_ELEMENT;    // No combine result yet.
+    game.combine_failed=false;      // No failed combine yet.
 }
 
 void game_update(void)
 {
 
+}
+
+// Draw a name padded with spaces to 16 characters so old text gets erased.
+static void draw_name_field(const char *name, uint8_t x, uint8_t y)
+{
+    char buffer[17];
+    uint8_t len=strlen(name);
+    if(len>16) len=16;
+    memcpy(buffer,name,len);
+    memset(buffer+len,' ',16-len);
+    buffer[16]='\0';
+    draw_message_xy((const uint8_t *)buffer,x,y);
 }
 
 void game_render(void)
@@ -125,12 +144,38 @@ void game_render(void)
     draw_tile_xy(' ',0,game.old_active+4);
     draw_tile_xy('>',0,game.active+4);
     draw_message_xy("Combine",20,4);
-    draw_message_xy("????            ",20,8);
+    // Ingredient A slot
+    if(game.ingredient_a!=NO_ELEMENT) {
+        uint8_t tile=game.inventory[game.ingredient_a];
+        draw_tile_xy(elements[tile].tile_number|128,20,8);
+        draw_tile_xy(' ',21,8); // Erase stale placeholder character.
+        draw_name_field(elements[tile].name,22,8);
+    } else {
+        draw_name_field("????",20,8);
+    }
     draw_message_xy("+",20,10);
-    draw_message_xy("????             ",20,12);
+    // Ingredient B slot
+    if(game.ingredient_b!=NO_ELEMENT) {
+        uint8_t tile=game.inventory[game.ingredient_b];
+        draw_tile_xy(elements[tile].tile_number|128,20,12);
+        draw_tile_xy(' ',21,12); // Erase stale placeholder character.
+        draw_name_field(elements[tile].name,22,12);
+    } else {
+        draw_name_field("????",20,12);
+    }
     draw_message_xy("=",20,14);
-    draw_message_xy("????             ",20,16);
-    draw_message_xy("Recent: ",0,30);
+    // Result slot
+    if(game.last_result!=NO_ELEMENT) {
+        draw_tile_xy(elements[game.last_result].tile_number|128,20,16);
+        draw_tile_xy(' ',21,16); // Erase stale placeholder character.
+        draw_name_field(elements[game.last_result].name,22,16);
+    } else if(game.combine_failed) {
+        draw_tile_xy(' ',20,16); // Clear icon column and placeholder.
+        draw_tile_xy(' ',21,16);
+        draw_name_field("no recipe",22,16);
+    } else {
+        draw_name_field("????",20,16);
+    }
     draw_message_xy("------------------------------------",0,27);
     draw_message_xy("Move with arrows, Enter to select",0,28);
     draw_message_xy("Backspace to clear, ESC to quit",0,29);
@@ -138,7 +183,51 @@ void game_render(void)
 
 void combine_ingredients()
 {
-    // TODO
+    // Nothing to do unless both ingredients are selected.
+    if(game.ingredient_a==NO_ELEMENT || game.ingredient_b==NO_ELEMENT) {
+        return;
+    }
+
+    const char *name_a=elements[game.inventory[game.ingredient_a]].name;
+    const char *name_b=elements[game.inventory[game.ingredient_b]].name;
+
+    // Look for a recipe that matches this pair in either order.
+    // If several recipes match, the first one in the table wins.
+    for(uint16_t i=0;i<sizeof(recipes)/sizeof(recipes[0]);i++) {
+        bool match=(strcmp(recipes[i].element1,name_a)==0 && strcmp(recipes[i].element2,name_b)==0)
+                || (strcmp(recipes[i].element1,name_b)==0 && strcmp(recipes[i].element2,name_a)==0);
+        if(match) {
+            // Find the element index of the result.
+            uint16_t result=NO_ELEMENT;
+            for(uint16_t j=0;j<sizeof(elements)/sizeof(elements[0]);j++) {
+                if(strcmp(elements[j].name,recipes[i].result)==0) {
+                    result=j;
+                    break;
+                }
+            }
+            // Add the result to the inventory if we don't already own it.
+            bool owned=false;
+            for(uint8_t j=0;j<game.count;j++) {
+                if(game.inventory[j]==result) {
+                    owned=true;
+                    break;
+                }
+            }
+            if(result!=NO_ELEMENT && !owned) {
+                game.inventory[game.count]=result;
+                game.count++;
+            }
+            game.last_result=result;
+            game.combine_failed=false;
+            debug_logf("Combine: %s + %s = %s",name_a,name_b,recipes[i].result);
+            return;
+        }
+    }
+
+    // No recipe for this pair.
+    game.last_result=NO_ELEMENT;
+    game.combine_failed=true;
+    debug_logf("Combine: %s + %s = no recipe",name_a,name_b);
 }
 
 void game_handle_input(uint8_t input, bool down)
@@ -156,8 +245,12 @@ void game_handle_input(uint8_t input, bool down)
             }
         } else if(input==INPUT_A) {
             game.ingredient_a=game.active;
+            game.last_result=NO_ELEMENT; // Fresh attempt: clear the old result.
+            game.combine_failed=false;
         } else if(input==INPUT_B) {
             game.ingredient_b=game.active;
+            game.last_result=NO_ELEMENT; // Fresh attempt: clear the old result.
+            game.combine_failed=false;
         } else if(input==INPUT_SELECT) {
             combine_ingredients();
         }
