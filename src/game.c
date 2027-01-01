@@ -41,9 +41,9 @@ const Recipe recipes[] = {
     {"sand", "air", "stone"}, {"wall", "brick", "brick"}, {"fog", "cloud", "earth"}, {"mountain", "earth", "earthquake"},
     {"storm", "cloud", "energy"}, {"metal", "fire", "stone"}, {"explosion", "fire", "gunpowder"}, {"swamp", "mud", "plant"},
     {"tsunami", "earthquake", "ocean"}, {"algae", "ocean", "plant"}, {"isle", "ocean", "volcano"}, {"wave", "ocean", "wind"},
-    {"cotton", "cloud", "plant"}, {"grass", "earth", "plant"}, {"tobacco", "fire", "plant"}, {"seaweed", "ocean", "plant"},
+    {"cotton", "cloud", "plant"}, {"grass", "earth", "plant"}, {"tobacco", "fire", "plant"}, {"seaweed", "sea", "plant"},
     {"garden", "plant", "plant"}, {"moss", "plant", "stone"}, {"coal", "plant", "pressure"}, {"ash", "energy", "volcano"},
-    {"cloud", "air", "steam"}, {"eruption", "energy", "volcano"}, {"hurricane", "energy", "wind"}, {"rust", "air", "metal"},
+    {"eruption", "fire", "volcano"}, {"hurricane", "energy", "wind"}, {"rust", "air", "metal"},
     {"sound", "air", "wave"}, {"atomic bomb", "energy", "explosion"}, {"grenade", "explosion", "metal"}, {"fireworks", "explosion", "sky"},
     {"glass", "fire", "sand"}, {"sun", "fire", "sky"}, {"dew", "fog", "grass"}, {"bullet", "gunpowder", "metal"},
     {"archipelago", "isle", "isle"}, {"steel", "coal", "metal"}, {"electricity", "energy", "metal"}, {"blade", "metal", "stone"},
@@ -56,7 +56,8 @@ const Recipe recipes[] = {
     {"sword", "blade", "metal"}, {"golem", "clay", "life"}, {"pyramid", "desert", "stone"}, {"oasis", "desert", "water"},
     {"ring", "diamond", "metal"}, {"human", "earth", "life"}, {"light bulb", "electricity", "glass"}, {"wire", "electricity", "metal"},
     {"pottery", "fire", "clay"}, {"water lily", "flower", "pond"}, {"sunflower", "flower", "sun"}, {"glasses", "glass", "glass"},
-    {"mirror", "glass", "metal"}, {"telescope", "glass", "sky"}
+    {"mirror", "glass", "metal"}, {"telescope", "glass", "sky"},
+    {"mute", "sound", "wall"}, {"unmute", "sound", "electricity"}
 };
 
 typedef struct {

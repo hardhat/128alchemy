@@ -1,10 +1,14 @@
 # Headless combine-mechanic test for 128 Alchemy (zeal-headless --console).
 #
-# Usage (from any directory; paths below assume the zeal/ workspace layout):
+# Usage (recommended):
+#   python tools/run_headless.py combine
+# Manual (resolve first - this script uses named address tokens, not raw addresses):
+#   python tools/resolve_tests.py            # writes build/tests/combine_headless.txt
 #   $emu = ..\Zeal-NativeEmulator\build-win64\zeal-headless.exe
 #   $rom = ..\Zeal-8-bit-OS\build\os_with_romdisk.img
-#   Get-Content tests\combine_headless.txt | & $emu --console --rom $rom --uprog bin\128alch.bin > test.log
-#   # then grep test.log for "Combine:" and "Memory" (expect failures)
+#   Get-Content build\tests\combine_headless.txt | & $emu --console --rom $rom --uprog bin\128alch.bin > test.log
+#   # then check test.log: no "Memory" mismatch lines, no "Invalid byte",
+#   # "[CONSOLE] Quit" present.
 #
 # Why this shape (hard-won lessons from 2026-12-31 test sessions):
 #
@@ -37,25 +41,23 @@
 #    over the "n" of "Enter"). Compare several pixels/expect checks, not one
 #    screenshot.
 #
-# 7. Addresses below come from bin/128alch.map (game @ 0xA590 in the current
-#    build). Re-derive after code changes that shift BSS:
-#    Select-String -Path bin\128alch.map -Pattern '_game'
-#    Layout: inventory[256] @ base, then count, old_active, active, top,
-#    ingredient_a, ingredient_b, last_result, combine_failed (1 byte each).
+# 7. Addresses below are @tokens (@game, @game.count, @game.ingredient_a,
+#    @game+4, @pad1) resolved from bin/128alch.map and the struct layout in
+#    src/game.c by tools/resolve_tests.py - never re-derive them by hand.
 
 run 8000000
 
 # Initial state: inventory seeds air/water/earth/fire (00 62 17 1d), count=4,
 # all NO_ELEMENT sentinels (0xff) set, combine_failed=0.
-expect mem 0xA590 0x00 0x62 0x17 0x1d
-expect mem 0xA690 0x04 0x00 0x00 0x00 0xff 0xff 0xff 0x00
+expect mem @game 0x00 0x62 0x17 0x1d
+expect mem @game.count 0x04 0x00 0x00 0x00 0xff 0xff 0xff 0x00
 # Pad idle: port 1 is detached in headless, so poll_controller() must see
 # a stable 0x0000 (pull-up high -> cpl -> released): no phantom edges.
-expect mem 0xA699 0x00 0x00
+expect mem @pad1 0x00 0x00
 
 # Phase 1: water (inventory slot 1) + fire (slot 3) = steam.
-wb 0xA694 0x01
-wb 0xA695 0x03
+wb @game.ingredient_a 0x01
+wb @game.ingredient_b 0x03
 press APOSTROPHE
 run 2000000
 press APOSTROPHE
@@ -66,14 +68,14 @@ release APOSTROPHE
 run 2000000
 # count grew to 5; inventory[4] = steam (element 0x53);
 # last_result = steam, combine_failed = 0.
-expect mem 0xA690 0x05
-expect mem 0xA594 0x53
-expect mem 0xA696 0x53 0x00
+expect mem @game.count 0x05
+expect mem @game+4 0x53
+expect mem @game.last_result 0x53 0x00
 screenshot combine_success.ppm
 
 # Phase 2: water (slot 1) + steam (slot 4) = no recipe.
-wb 0xA694 0x01
-wb 0xA695 0x04
+wb @game.ingredient_a 0x01
+wb @game.ingredient_b 0x04
 press APOSTROPHE
 run 2000000
 press APOSTROPHE
@@ -84,9 +86,9 @@ release APOSTROPHE
 run 2000000
 # last_result = NO_ELEMENT, combine_failed = 1; count unchanged;
 # steam still in inventory.
-expect mem 0xA696 0xff 0x01
-expect mem 0xA690 0x05
-expect mem 0xA594 0x53
+expect mem @game.last_result 0xff 0x01
+expect mem @game.count 0x05
+expect mem @game+4 0x53
 screenshot combine_fail.ppm
 
 quit

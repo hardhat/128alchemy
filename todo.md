@@ -2,7 +2,8 @@
 
 Outstanding items from the 2026-12-31 progress review (zeal-headless 2.0.0-rc2).
 Verified working: boot, graphics init, UI render, keyboard input, ESC quit,
-game_init state, recipe/element tables (100/102 elements reachable).
+game_init state, recipe/element tables (102/102 elements reachable, 98
+recipes, zero duplicate pairs — see Recipe data below).
 Game controller (SNES pad, user port) added 2026-12-31: poll path verified
 headless (stable idle reads, no phantom edges); button presses need real
 hardware — the headless frontend detaches port 1 and has no pad injection.
@@ -29,28 +30,24 @@ hardware — the headless frontend detaches port 1 and has no pad injection.
   (count 4->5, inventory[4]=0x53); water+steam shows "no recipe" (last_result=0xFF,
   combine_failed=1); initial-state sentinels confirmed; both paths log via debug_logf
 
-## Recipe data
+## Recipe data — DONE 2026-12-31 (102/102 reachable)
 
-- [ ] Make every ingredient pair produce at most one result (unique paths):
-  - [ ] Exact duplicate: `air + steam -> cloud` appears twice (game.c:27 and
-        game.c:36) — delete one
-  - [ ] `ocean + plant` yields both *algae* (game.c:33) and *seaweed*
-        (game.c:34) — candidates for a unique seaweed path: `sea + plant`,
-        `ocean + grass`, or `swamp + ocean`
-  - [ ] `energy + volcano` yields both *ash* (game.c:35) and *eruption*
-        (game.c:36) — candidates: eruption = `fire + volcano` (fire exists),
-        ash = `energy + volcano`; or rewire the other way
-- [ ] mute / unmute (elements 59 and 94): currently unreachable — no recipe
-      produces them. Investigate what could lead to them, e.g.:
-  - `sound` already exists (`air + wave`, tile 82) — mute candidates:
-    `sound + wall`, `sound + earth`, `sound + stone` (something that blocks
-    or absorbs sound)
-  - unmute candidates: `sound + electricity` (speaker), `sound + glass`,
-    `metal + sound`
-  - or tie them to zvb_sound hardware behavior (the game already links
-    zvb_sound and calls `zvb_sound_reset()` on exit)
-  - or drop both and target 100 items — then update the hard-coded `/ 102`
-    in `game_render` (or compute it from `elements[]` size)
+- [x] Every ingredient pair now produces at most one result (unique paths).
+      Verified with an analysis script over src/game.c: 98 recipes, zero
+      duplicate pairs, all 102 elements reachable.
+  - [x] Exact duplicate `air + steam -> cloud` (was listed twice): one
+        deleted; first-match-wins resolution unchanged.
+  - [x] seaweed rewire: `sea + plant -> seaweed` (new unique path);
+        `ocean + plant` keeps producing *algae* (the old pair, now unshared).
+  - [x] eruption rewire: `fire + volcano -> eruption`;
+        `energy + volcano` keeps producing *ash*.
+  - [x] mute / unmute now reachable: `sound + wall -> mute`,
+        `sound + electricity -> unmute`. Nothing was dropped, so the
+        hard-coded `/ 102` in game_render stays correct.
+- Verified end-to-end headless (tests/recipes_headless.txt): all seven results
+  (seaweed, eruption, mute, unmute, cloud, algae, ash) combine in attempt
+  order, count 13 -> 20, inventory[13..19] = 50 1b 3b 5e 0f 01 03, each
+  result added exactly once.
 
 ## UI
 
@@ -116,19 +113,37 @@ hardware — the headless frontend detaches port 1 and has no pad injection.
       covered by tests/scroll_headless.txt (movement storms), V/B/' by
       tests/combine_headless.txt; the scancode-drop flakiness is worked
       around with overshoot storms (see notes below), not fixed
+- [x] Add `tests/recipes_headless.txt` (2026-12-31): recipe-rewire regression
+      cover. Seeds 13 elements via `wb`, then per combo seeds
+      ingredient_a/b and fires a 20-press APOSTROPHE storm (500k T-states
+      between presses + a drain run), then checks last_result /
+      combine_failed / count after every combo and the final inventory tail.
+      The first version (3 presses per combo at 300k spacing) lost combos
+      5-6 entirely and ran combo 4 two checks late — see the scancode note.
+- [x] Test addresses are no longer hardcoded: `tools/resolve_tests.py`
+      expands `@game`, `@game.count`, `@game+13`, `@pad1`-style tokens from
+      bin/128alch.map plus the struct layout parsed out of src/game.c;
+      `tools/run_headless.py` does resolve + run + report in one step
+      (4/4 green as of 2026-12-31: combine, help, recipes, scroll).
 
 ### Notes for future test sessions
 
-- `game` struct (virtual addresses, from the link map — **re-derive after EVERY
-  rebuild**: `Select-String -Path bin\128alch.map -Pattern '_game'`). Code
-  growth in any linked file shifts _TEXT and moves every data symbol — the
-  linker lays out _TEXT before the data areas.
-  inventory[256] @ `0xA590`, then `count` @ `0xA690`, `old_active` `0xA691`,
-  `active` `0xA692`, `top` `0xA693`, `ingredient_a` `0xA694`,
-  `ingredient_b` `0xA695`, `last_result` `0xA696`, `combine_failed` `0xA697`
-  (inventory[4] @ `0xA594`; +99 bytes of scrolling code in game.c moved
-  everything +0x63 on 2026-12-31). Also: `input_device` @ `0xA0E3`,
-  `pad1` @ `0xA699`, `pad2` @ `0xA69B`.
+- Test scripts carry address TOKENS, not numbers: `@game`, `@game.count`,
+  `@game+13`, `@pad1` (any linker symbol, leading underscore stripped).
+  `tools/resolve_tests.py` expands them from bin/128alch.map and the struct
+  layout parsed out of src/game.c before every run — no more re-deriving
+  addresses by hand after each rebuild (code growth in any linked file moves
+  every data symbol; the linker lays out _TEXT before the data areas).
+  `python tools/run_headless.py` resolves, runs and reports all tests in one
+  step; `--table` dumps the token table; unknown tokens are a hard error, so
+  a renamed symbol fails loudly instead of resolving to a stale address.
+  Reference offsets at the 2026-12-31 build (parsed, never guessed):
+  inventory[256] @ `0xA596`, then `count` @ `0xA696`, `old_active` `0xA697`,
+  `active` `0xA698`, `top` `0xA699`, `ingredient_a` `0xA69A`,
+  `ingredient_b` `0xA69B`, `last_result` `0xA69C`, `combine_failed` `0xA69D`
+  (inventory[4] @ `0xA59A`; +99 bytes of scrolling code moved everything
+  +0x63 and the recipe rewire +6 more). Also: `input_device` @ `0xA0E9`,
+  `pad1` @ `0xA69F`, `pad2` @ `0xA6A1`.
 - `expect mem` / `wb` byte arguments must start with a digit and use `0x` for
   hex: bare `53` parses as decimal 53 (0x35), and `1d`/`ff` are rejected
   ("Invalid byte") which silently aborts the whole check. A trailing `#`
@@ -147,6 +162,15 @@ hardware — the headless frontend detaches port 1 and has no pad injection.
   idempotent, so overshoot instead — 80 presses for the 29 needed moves
   leaves ~27 spare and tolerates drop rates up to ~64%; the clamped end
   state absorbs any extra presses.
+- Drops are **phase-correlated, not random**: at a fixed press/run spacing
+  every press of a combo can land inside a zvb render window and drop (the
+  first recipes test — 3 presses at 300k spacing — lost combos 5-6 entirely
+  and ran combo 4 two checks late). Use long storms with end-state checks,
+  never exact-press assertions: the recipes test fires 20 APOSTROPHE presses
+  per combo at 500k spacing plus a drain run, and only verifies
+  last_result/combine_failed/count afterward (16-21 of 20 presses land;
+  the surplus is harmless because re-combining an owned pair changes
+  nothing).
 - `screenshot` can catch a mid-render frame: `game_render` draws the x=19
   separator (rows 4-36) before the row 28-29 help text, so a partial frame
   shows `|` overwriting the `n` of "Enter". Verify state with `expect`, not a

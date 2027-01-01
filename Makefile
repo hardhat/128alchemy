@@ -10,9 +10,13 @@ OBJCOPY=objcopy
 LD=sdldz80
 LDFLAGS=-n -y -mjwx -i -b _HEADER=0x4000 -k $(ZOS_PATH)/sdk/sdcc/lib -l z80 $(ZOS_LDFLAGS)
 ZOS_LIBS=-k $(ZVB_SDK_PATH)/lib -l zvb_sound -l zvb_gfx
+PYTHON ?= python
+EMULATOR ?= ../Zeal-NativeEmulator/build-win64/zeal-headless.exe
+ROM = $(ZOS_PATH)/build/os_with_romdisk.img
+TESTS ?=
 all: init $(BIN)
 
-PHONY: init clean reallyclean
+PHONY: init clean reallyclean test
 
 init:
 	@mkdir -p obj
@@ -23,6 +27,9 @@ $(BIN): $(OBJ)
 	$(ZOS_PATH)/sdk/sdcc/bin/zos_crt0.rel $(OBJ) $(ZOS_LIBS)
 	$(OBJCOPY) --input-target=ihex --output-target binary $(BIN:.bin=.ihx) $(BIN)
 	cp $(BIN) s
+
+test: init $(BIN)
+	$(PYTHON) tools/run_headless.py $(TESTS) --emu $(EMULATOR) --rom $(ROM) --bin $(BIN) --map $(BIN:.bin=.map)
 
 obj/%.rel: src/%.c
 	$(CC) $(CFLAGS) -o $@ $<

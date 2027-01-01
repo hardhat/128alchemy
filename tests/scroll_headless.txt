@@ -1,11 +1,14 @@
 # Headless inventory-scrolling test for 128 Alchemy (zeal-headless --console).
 #
-# Usage (from any directory; paths assume the zeal/ workspace layout):
+# Usage (recommended):
+#   python tools/run_headless.py scroll
+# Manual (resolve first - this script uses named address tokens, not raw addresses):
+#   python tools/resolve_tests.py            # writes build/tests/scroll_headless.txt
 #   $emu = ..\Zeal-NativeEmulator\build-win64\zeal-headless.exe
 #   $rom = ..\Zeal-8-bit-OS\build\os_with_romdisk.img
-#   Get-Content tests\scroll_headless.txt | & $emu --console --rom $rom --uprog bin\128alch.bin > scroll.log
+#   Get-Content build\tests\scroll_headless.txt | & $emu --console --rom $rom --uprog bin\128alch.bin > scroll.log
 #   # then check scroll.log: the two rb dumps match the clamped states,
-#   # no "Memory" mismatch lines, no "Invalid byte".
+#   # no "Memory" mismatch lines, no "Invalid byte", "[CONSOLE] Quit" present.
 #
 # What this proves:
 # - game.top is maintained by movement: the 23-item window (rows 4-26)
@@ -35,19 +38,19 @@
 # for manual inspection.
 #
 # Lessons applied: run 8000000 first; comments on their own lines only;
-# 0x-prefixed hex bytes; addresses from bin/128alch.map (game @ 0xA590 in
-# the current build - re-derive after any rebuild:
-#   Select-String -Path bin\128alch.map -Pattern "_game")
+# 0x-prefixed hex bytes; addresses are tokens like @game and @game.count,
+# resolved from bin/128alch.map and the struct layout in src/game.c by
+# tools/resolve_tests.py - never re-derive them by hand.
 
 run 8000000
 
 # Seed: 30 inventory slots with element indices 0x00..0x1d (all valid
 # names), count=30, old_active=0, active=0, top=0 (the last four bytes
 # are contiguous: count, old_active, active, top).
-wb 0xA590 0x00 0x01 0x02 0x03 0x04 0x05 0x06 0x07 0x08 0x09 0x0a 0x0b 0x0c 0x0d 0x0e 0x0f 0x10 0x11 0x12 0x13 0x14 0x15 0x16 0x17 0x18 0x19 0x1a 0x1b 0x1c 0x1d
-wb 0xA690 0x1e 0x00 0x00 0x00
-expect mem 0xA590 0x00 0x01 0x02 0x03
-expect mem 0xA690 0x1e 0x00 0x00 0x00
+wb @game 0x00 0x01 0x02 0x03 0x04 0x05 0x06 0x07 0x08 0x09 0x0a 0x0b 0x0c 0x0d 0x0e 0x0f 0x10 0x11 0x12 0x13 0x14 0x15 0x16 0x17 0x18 0x19 0x1a 0x1b 0x1c 0x1d
+wb @game.count 0x1e 0x00 0x00 0x00
+expect mem @game 0x00 0x01 0x02 0x03
+expect mem @game.count 0x1e 0x00 0x00 0x00
 
 # DOWN storm: 80 presses, 29 moves needed -> clamped end state.
 # count=0x1e, old_active=0x1c(28), active=0x1d(29), top=7.
@@ -211,8 +214,8 @@ press DOWN
 run 500000
 press DOWN
 run 500000
-rb 0xA690 0x04
-expect mem 0xA690 0x1e 0x1c 0x1d 0x07
+rb @game.count 0x04
+expect mem @game.count 0x1e 0x1c 0x1d 0x07
 
 # UP storm: 80 presses, 29 moves needed -> back to the top.
 # count=0x1e, old_active=0x01, active=0x00, top=0.
@@ -376,8 +379,8 @@ press UP
 run 500000
 press UP
 run 500000
-rb 0xA690 0x04
-expect mem 0xA690 0x1e 0x01 0x00 0x00
+rb @game.count 0x04
+expect mem @game.count 0x1e 0x01 0x00 0x00
 
 # For manual inspection: window should show items 0-22 with ">" at row 4.
 screenshot scroll.ppm
