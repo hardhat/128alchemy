@@ -134,17 +134,6 @@ void clear_sprites(void)
     sprite_count=0;
 }
 
-void draw_map(const uint8_t *buffer, uint16_t width, uint16_t height)
-{
-    uint16_t y;
-    uint16_t offset=0;
-
-    for(y=0; y<height; y++) {
-        gfx_tilemap_load(&ctx,buffer+offset,width,0,0,y);
-        offset+=y;
-    }
-}
-
 void draw_message_xy(const uint8_t *message, uint8_t x,uint8_t y)
 {
     size_t size = strlen(message);

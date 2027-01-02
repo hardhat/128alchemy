@@ -122,11 +122,16 @@ hardware — the headless frontend detaches port 1 and has no pad injection.
   and neither file is rewritten.  Host-side checks validate magic,
   version, size, ids and checksum of both files.
 - Limitations (by design, covered by tests/manual_save_tests.md):
-  - headless `--uprog` boots argc=0, so the CLI filename override is
-    only reachable via the guest shell (`128alch winsave`) — manual.
+  - headless `--uprog` boots argc=0; the CLI filename override was
+    manual-only until 2027-01-01, when a zshell `autoexec.zs` proved it
+    drivable non-interactively (see tests/manual_save_tests.md,
+    "Driving the CLI cases through zshell autoexec").
   - the console `quit` command exits the emulator without running the
-    guest exit path, so the exit-path `game_save()` needs a natural
-    ESC exit (or manual play) to observe.
+    guest exit path.  The exit-path `game_save()` is only a final
+    safety net — the discovery save (after every successful recipe) is
+    the primary persistence, so nothing is lost even if the exit path
+    is never exercised.  Interactive ESC exits do run it (`Quitting.`
+    -> `game_save()` -> exit).
 
 ## UI
 
@@ -156,18 +161,21 @@ hardware — the headless frontend detaches port 1 and has no pad injection.
   - Verified headless: tests/combine_headless.txt (keyboard path unaffected,
     pad idle stable) + tests/help_headless.txt (boot vs keyboard switch via
     `frame` CRC32). Pad presses themselves: real hardware only.
-- [ ] `game_update()` is empty — add per-frame state (animation, timers) only
-      if the game needs it
+- [ ] `game_update()` is empty — the next work (sprites) will add per-frame
+      state (animation, timers) here; keep the hook (decided 2027-01-01)
 
 ## Code health
 
-- [ ] `draw_map()` bug: `offset += y` should be `offset += width`
-      (currently unused — fix or remove)
-- [ ] Remove unused font headers `src/Raven.h` and `src/Night in Tokyo.h`
-      (the Raven include is already commented out in main.c:28)
-- [ ] Sprite infrastructure (`sprites[]`, `add_sprite`, `render_sprites`) is
-      unused — the game renders everything via the tilemap; decide whether
-      element icons move to sprites or remove the dead code
+- [x] `draw_map()` removed (2027-01-01): dead code — no callers, not
+      declared in main.h; removed rather than fixing `offset += y`
+- [x] Removed unused font headers `src/Raven.h` and `src/Night in Tokyo.h`
+      (2027-01-01, `git rm`; the Raven include was already commented out)
+- [ ] Sprite infrastructure (`sprites[]`, `add_sprite`, `render_sprites`) —
+      KEEP (decided 2027-01-01): the next work uses sprites.  Today
+      `add_sprite()` has no callers and everything renders via the
+      tilemap (`render_sprites()` runs on the boot clear and the exit
+      path, always on an empty array); element icons move to sprites as
+      part of that work.
 - [ ] Typo: "Initalized." (src/main.c:97)
 - [ ] `debug_logf` uses a 256-byte stack buffer with `vsprintf` — fine on Z80,
       but keep format strings short
