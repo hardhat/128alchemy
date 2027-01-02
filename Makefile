@@ -78,5 +78,8 @@ img/gfx_ac: img/spritesheet.zts
 img/gfx_ad: img/spritesheet.zts
 	split -b 16384 img/spritesheet.zts img/gfx_
 
-img/%.zx0: img/%
-	zx0 -f $<
+# Portable compression: tools/zx0.py is a stdlib-only port of the
+# reference zx0 tool and produces byte-identical output, so no zx0.exe
+# is needed.  Trade-off: pure Python is slower (~1 min per 16 KB blob).
+img/%.zx0: img/% tools/zx0.py
+	$(PYTHON) tools/zx0.py -f $<
