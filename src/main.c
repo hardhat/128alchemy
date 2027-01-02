@@ -31,6 +31,7 @@
 #include "game.h"
 #include "save.h"
 #include "pad.h"
+#include "sound.h"
 
 gfx_context ctx;
 uint8_t sprite_count=0;
@@ -276,15 +277,29 @@ int main(int argc, char* argv[]) {
     void* arg = (void*) (KB_READ_NON_BLOCK | KB_MODE_RAW);
     ioctl(DEV_STDIN, KB_CMD_SET_MODE, arg);
     pad_init();   // user-port PIO for polled SNES-style pads (pad.asm)
+    sound_init(); // song-table player on the sound peripheral (sound.c)
     // Save filename: the guest-shell launch parameter (argv[0], e.g.
     // "128alch winsave" -> "winsave") when present, else the default
     // "128alch.sav".  Resolved once here, before game_init() loads.
     save_init(argc > 0 ? argv[0] : NULL);
     game_init();
 
+    // Sound clock: wall time per frame in ms (the moviehangman pattern) -
+    // timer 0 is re-based every frame and read back as the frame delta,
+    // which sound_update() consumes to advance the song.
+    zos_time_t delta;
+    delta.t_millis = 0;
+    settime(0,&delta);
+
     done=false;
     while(!done) {
         process_input();
+        gettime(0,&delta);
+        uint16_t elapsed = delta.t_millis;
+        if(elapsed==0) elapsed=16;
+        delta.t_millis = 0;
+        settime(0,&delta);
+        sound_update(elapsed);
         game_update();
         // Wait for VBlank
         gfx_wait_vblank(&ctx);
@@ -306,6 +321,7 @@ int main(int argc, char* argv[]) {
     // Clear out sprites
     memset(sprites, 0, sizeof(sprites));
     render_sprites();
+    sound_term();     // Silence + master volume 0 before the hardware reset.
     zvb_sound_reset();
     ioctl(DEV_STDOUT, CMD_RESET_SCREEN, NULL);
     printf("Exiting...\n");

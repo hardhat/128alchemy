@@ -133,6 +133,92 @@ hardware — the headless frontend detaches port 1 and has no pad injection.
     is never exercised.  Interactive ESC exits do run it (`Quitting.`
     -> `game_save()` -> exit).
 
+## Sound effects — 2027-01-02
+
+Port `moviehangman/src/sound.[ch]` (song-table player on the VideoBoard
+sound peripheral: monophonic VOICE0, const Note/Song tables advanced by
+`sound_update()` with per-frame wall time in ms).  Durations agreed with
+the user 2027-01-02, plus the decisions: known-recipe re-combines get a
+very short chirp (not silence, not the fanfare), the victory song is
+uninterruptible and triggers only on the combine that discovers element
+102, and no-ops (empty-slot combine, boundary moves, quit, boot) stay
+silent.
+
+- [x] `src/sound.h` / `src/sound.c` — DONE 2027-01-02: moviehangman's
+      note/song player ported as-is (Note/Song structs, monophonic
+      VOICE0, latest-sound-wins), plus the victory lock.  Sound IDs 1-7
+      index `songs[]` (slot 0 unused placeholder).  Waveforms per plan:
+      move=triangle, slots/known/victory=square 50% duty,
+      discover/fail=sawtooth.
+  - [x] Highlight move: **0.25 s** fading blip — FADE_NOTE(C5),
+        4x64 ms = 256 ms (checker target 250, 10% tolerance).
+  - [x] Ingredient into slot A / slot B: **0.25 s** clack each — slot A
+        E5->G5, slot B G5->C6 (2x125 ms = 250 ms), two notes per slot,
+        50% duty square.
+  - [x] Recipe success, NEW element: **2 s** fanfare — five rising
+        brass calls (sawtooth), each 64+16+64+16+64+16+128+32 =
+        400 ms exactly (2000 ms total).  First draft's bursts were
+        464 ms each (2320 ms) — check_songs.py caught it, rescaled.
+  - [x] Recipe success, result already owned: **150 ms** quiet chirp
+        (A5@VOL_75 + E5@VOL_50, 50% duty square).
+  - [x] Recipe failure: **0.5 s** descending buzz (A4->F4->D4,
+        150+150+200 = 500 ms exactly, sawtooth).
+  - [x] Victory: **~29.6 s** song (fanfare, theme, sequenced-up-a-third,
+        answer phrase, theme extended, finale), 120 entries <= 255
+        (Song.length is uint8_t), 29550 ms vs 30 s target.  Uninterruptible:
+        `snd_locked` flag, sound_play() returns early while set; lock
+        clears in sound_silence() when the song ends.  Triggered only
+        from combine_ingredients' new-discovery path when
+        `game.count>=102` — save-load at boot never plays it, and every
+        post-victory combine hits the owned/fail paths the lock swallows.
+- [x] Silent by design (verified in the code paths): combine with an
+      empty slot returns before any sound_play (comment added at the
+      guard); boundary moves skip the blip (it's inside the
+      `active>0` / `active<count-1` branches); quit resets hardware in
+      the exit path; boot has no title screen.
+- [x] Wire-up: `sound_init()` after `pad_init()` in main.c; the
+      gettime/settime frame-delta pattern (moviehangman's, `if
+      (elapsed==0) elapsed=16;`) feeds `sound_update(elapsed)` between
+      `process_input()` and `game_update()`; `sound_term()` (silence +
+      VOL_0) before the exit-path `zvb_sound_reset()`.  game.c hooks:
+      move/slot sounds in `game_handle_input`, fanfare/chirp/buzz/
+      victory in `combine_ingredients`.
+- [x] Makefile: `obj/sound.rel` added to OBJ (line 4), dependency line
+      `obj/sound.rel: src/sound.c src/sound.h`, and `src/sound.h`
+      added to the obj/game.rel / obj/main.rel dep lines.
+- [x] Victory-sound test kit: `tools/make_win_save.py` generates a
+      101-element save missing one element (default wire, id 101 -
+      `electricity + metal`, the final recipe) in the exact save.c v1
+      format, mirroring save_valid(); `tools/verify_win_save.py` proves
+      it end-to-end headless (save loads -> count 101, 20-press storm
+      combine -> count 102 + wire in inventory[101] + "Combine:" log
+      line, discovery autosave -> 102-element H: save + pre-win .bak).
+      2027-01-02: PASS.  Listening to the anthem needs real hardware
+      or an audio-capable emulator: copy ./winsave to H:/ (or the game
+      directory), `128alch winsave`, combine the two rows the generator
+      printed (26 / 53 for wire).
+- [x] Rendering fix found while testing the anthem: the panel separator
+      loop drew "|" at x=19 for rows 4-36, but the inventory window is
+      only rows 4-26 (INVENTORY_WINDOW=23) and the display is 30 rows -
+      rows 28-30 (help/victory banner) and 31+ (off-screen) should never
+      get the pipe.  The tilemap is written to live VRAM (no double
+      buffer, zvb_gfx core.c), and the banner is drawn AFTER the
+      separator, so x=19 on rows 28-30 was written twice per frame
+      ("|" then the banner char); game_render overruns the blank window,
+      so the display sometimes sampled the "|" mid-frame -> the banner
+      flickered between "di|covered" and "discovered" during the song.
+      Fixed: separator loop now `i<27` (rows 4-26 only).  6/6 tests
+      still green (win frame CRCs unchanged - off-screen rows and the
+      final row-28/29 values are identical).
+- [x] Verify: DONE 2027-01-02: `python tools/check_songs.py` — all 7
+      songs check out (entries <=255, durations on spec: 256/250/250/
+      2000/150/500/29550 ms, songs[] order matches sound.h IDs).
+      `wsl zde make` builds clean (sound.rel compiled and linked into
+      bin/128alch.bin).  Headless battery run on Windows (the podman
+      container has no zeal-headless.exe): 6/6 PASS including `win`,
+      which drives the count-102 combine through the victory-sound
+      path; save battery 3/3 PASS (exercises the discovery->save hook).
+
 ## UI
 
 - [x] Inventory scrolling — DONE 2026-12-31: `INVENTORY_WINDOW` (23 rows,

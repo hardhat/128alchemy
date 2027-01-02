@@ -5,6 +5,7 @@
 #include "main.h"
 #include "game.h"
 #include "save.h"
+#include "sound.h"
 
 // Sentinel value meaning "no element" (no ingredient selected, no result).
 #define NO_ELEMENT 0xFF
@@ -164,7 +165,15 @@ void game_render(void)
     sprintf(buffer,"Inventory %3d / 102",game.count);
     draw_message_xy(buffer,0,2);
     draw_message_xy("------------------------------------",0,3);
-    for(int i=4;i<37;i++) {
+    // Panel separator column: the inventory window only (rows 4-26,
+    // INVENTORY_WINDOW=23).  Row 27 is the horizontal separator and
+    // rows 28-30 carry the help/victory banner - drawing "|" there
+    // would leave a mid-frame artifact: the display samples VRAM live
+    // while game_render writes it, and the banner (drawn later) has to
+    // redraw over the pipe, so x=19 on those rows flickers between
+    // "|" and the banner character (seen during the victory song).
+    // Rows 31+ are off the 30-row display anyway.
+    for(int i=4;i<27;i++) {
         draw_message_xy("|",19,i);
     }
     // Scroll window: only the INVENTORY_WINDOW items starting at game.top
@@ -255,7 +264,9 @@ void game_render(void)
 
 void combine_ingredients()
 {
-    // Nothing to do unless both ingredients are selected.
+    // Nothing to do unless both ingredients are selected - and nothing
+    // to play either: the empty slots already say "nothing selected",
+    // so a sound would imply something happened.
     if(game.ingredient_a==NO_ELEMENT || game.ingredient_b==NO_ELEMENT) {
         return;
     }
@@ -292,6 +303,21 @@ void combine_ingredients()
                 // one combine.  No-op (and unlogged) when no save location
                 // was resolved at boot - the on-screen warning covers that.
                 save_save(game.inventory, game.count);
+                // Sound: the fanfare is for NEW discoveries only - and
+                // the 102nd element is the win, so that one plays the
+                // victory song instead (uninterruptible; the lock lives
+                // in sound.c, so later combines can't cut it off).
+                if(game.count>=102) {
+                    sound_play(SOUND_VICTORY);
+                } else {
+                    sound_play(SOUND_RECIPE_SUCCESS);
+                }
+            } else if(owned) {
+                // Recipe matched but the result is already owned: a very
+                // short chirp, not the fanfare - most late-game combines
+                // land here, so the fanfare stays meaningful.  (While the
+                // victory song plays, this chirp is swallowed by the lock.)
+                sound_play(SOUND_KNOWN_RECIPE);
             }
             game.last_result=result;
             game.combine_failed=false;
@@ -303,6 +329,7 @@ void combine_ingredients()
     // No recipe for this pair.
     game.last_result=NO_ELEMENT;
     game.combine_failed=true;
+    sound_play(SOUND_RECIPE_FAIL);   // Descending buzz with the "no recipe" text.
     debug_logf("Combine: %s + %s = no recipe",name_a,name_b);
 }
 
@@ -315,6 +342,9 @@ void game_handle_input(uint8_t input, bool down)
                 game.active--;
                 // Scroll the window up if the highlight left it.
                 if(game.active<game.top) game.top=game.active;
+                // Blip only when the highlight actually moved: at the top
+                // boundary the press is a no-op and stays silent.
+                sound_play(SOUND_MOVE_CURSOR);
             }
         } else if(input==INPUT_DOWN) {
             if(game.active<game.count-1) {
@@ -322,16 +352,21 @@ void game_handle_input(uint8_t input, bool down)
                 game.active++;
                 // Scroll the window down if the highlight left it.
                 if(game.active>=game.top+INVENTORY_WINDOW) game.top=game.active-(INVENTORY_WINDOW-1);
+                sound_play(SOUND_MOVE_CURSOR); // Silent at the bottom boundary.
             }
         } else if(input==INPUT_A) {
             game.ingredient_a=game.active;
             game.last_result=NO_ELEMENT; // Fresh attempt: clear the old result.
             game.combine_failed=false;
+            sound_play(SOUND_SLOT_A);    // Clack: ingredient into slot A.
         } else if(input==INPUT_B) {
             game.ingredient_b=game.active;
             game.last_result=NO_ELEMENT; // Fresh attempt: clear the old result.
             game.combine_failed=false;
+            sound_play(SOUND_SLOT_B);    // Clack: ingredient into slot B.
         } else if(input==INPUT_SELECT) {
+            // Combine: the outcome inside picks the sound (fanfare /
+            // chirp / buzz / victory); an empty-slot no-op stays silent.
             combine_ingredients();
         }
     }
